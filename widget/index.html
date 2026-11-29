@@ -24,6 +24,20 @@
       <button type="button" data-tab="craft" aria-pressed="false">CraftAnything</button>
     </nav>
     <div id="panels"></div>
+    <template id="craft-monitor">
+      <section>
+        <h2>Интеграция CraftAnything → Hermes</h2>
+        <p role="status" data-integration-status></p>
+        <dl>
+          <dt>Агент</dt><dd data-integration-agent>Не подтверждён</dd>
+          <dt>Модель и провайдер</dt><dd>Не подтверждены для текущего запуска.</dd>
+          <dt>Авторизация</dt><dd>В режиме Hermes входом управляет Hermes Agent. Аккаунт текущего запуска не подтверждён.</dd>
+          <dt>Лимиты</dt><dd>Лимиты Hermes см. на вкладке Hermes. Какие аккаунты и лимиты относятся к запуску Craft, не подтверждено.</dd>
+        </dl>
+        <button type="button" data-integration-refresh>Обновить статус</button>
+        <button type="button" data-codex-fallback aria-expanded="false">Прямой Codex — резервный режим</button>
+      </section>
+    </template>
     <template id="panel-template">
       <section>
         <div class="panel-actions">

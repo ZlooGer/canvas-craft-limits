@@ -210,6 +210,14 @@ export async function registerBackend(p) {
 async function dispatch(method, params) {
   const id = params?.accountId;
   switch (method) {
+    case 'integration.status': {
+      try {
+        const backends = await craftCommand('ai', 'list');
+        if (!Array.isArray(backends)) return { status: 'unavailable' };
+        const hermes = backends.filter(b => b?.kind === 'agent_cli' && b.model === 'hermes' && b.enabled === true);
+        return { status: hermes.length === 1 ? 'configured' : hermes.length ? 'ambiguous' : 'not-configured' };
+      } catch { return { status: 'unavailable' }; }
+    }
     case 'usage.get': return snapshot(false);
     case 'usage.refresh': return snapshot(true);
     case 'craft.launch': return launch();

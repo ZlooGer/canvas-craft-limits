@@ -526,7 +526,51 @@ return active => {
 };
 }
 const tabs = [...document.querySelectorAll('[data-tab]')];
+function createCraftMonitor(container) {
+  const monitor = document.querySelector('#craft-monitor').content.firstElementChild.cloneNode(true);
+  const fallback = document.querySelector('#panel-template').content.firstElementChild.cloneNode(true);
+  container.append(monitor, fallback);
+  const activateFallback = createPanel(fallback, true);
+  activateFallback(false);
+  const state = monitor.querySelector('[data-integration-status]');
+  const agent = monitor.querySelector('[data-integration-agent]');
+  const toggle = monitor.querySelector('[data-codex-fallback]');
+  let active = false, direct = false, pending = false;
+  async function refresh() {
+    if (pending) return;
+    pending = true;
+    state.textContent = 'Читаем настройки CraftAnything…';
+    agent.textContent = 'Не подтверждён';
+    try {
+      const {status} = await host.service.request('craft-usage', 'integration.status');
+      state.textContent = ({ configured: 'Бэкенд включён в настройках CraftAnything. Активная сессия не проверяется.',
+        ambiguous: 'Включено несколько бэкендов Hermes. Активный не определён.',
+        'not-configured': 'Включённый бэкенд Hermes не найден.' })[status] ?? 'Не удалось прочитать список бэкендов CraftAnything.';
+      if (status === 'configured') agent.textContent = 'Hermes Agent (настроенный бэкенд)';
+    } catch {
+      state.textContent = 'Сервис Craft недоступен. Проверьте «Настройки → Агенты → Нативный код расширений».';
+    } finally { pending = false; }
+  }
+  monitor.querySelector('[data-integration-refresh]').onclick = () => void refresh();
+  toggle.onclick = () => {
+    direct = !direct;
+    toggle.setAttribute('aria-expanded', String(direct));
+    activateFallback(active && direct);
+  };
+  return visible => {
+    active = visible;
+    container.hidden = !visible;
+    activateFallback(visible && direct);
+    if (visible) void refresh();
+  };
+}
 const panels = tabs.map(tab => {
+  if (tab.dataset.tab === 'craft') {
+    const container = document.createElement('div');
+    container.setAttribute('aria-label', tab.textContent);
+    document.querySelector('#panels').append(container);
+    return createCraftMonitor(container);
+  }
   const panel = document.querySelector('#panel-template').content.firstElementChild.cloneNode(true);
   panel.setAttribute('aria-label', tab.textContent);
   document.querySelector('#panels').append(panel);
