@@ -448,8 +448,9 @@ async function sync(method, initial = false) {
     }
   } catch (error) {
     if (visible()) timer = setTimeout(() => void sync('usage.get', true), 300_000);
-    const blocked = /native code is turned off|trust.*service|service.*trust|digest/i.test(String(error?.message));
-    message(blocked ? 'CanvasTTY заблокировал сервис. Проверьте разрешение нативного кода плагина в настройках.'
+    const blocked = /native code is turned off|нативный код этого плагина выключен/i.test(String(error?.message ?? error));
+    const serviceTitle = craft ? 'Лимиты агентов Craft' : 'Лимиты Hermes';
+    message(blocked ? `CanvasTTY не разрешил сервис «${serviceTitle}». Откройте Настройки → Агенты → Нативный код расширений.`
       : 'Сервис недоступен. При наличии показаны последние данные.', true);
   } finally {
     busy = false;

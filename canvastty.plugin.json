@@ -2,7 +2,7 @@
   "apiVersion": 2,
   "id": "local.agent-limits",
   "name": "Лимиты агентов",
-  "version": "2.0.2",
+  "version": "2.0.3",
   "minHostVersion": "1.8.5",
   "description": "Раздельные аккаунты и лимиты Hermes и CraftAnything.",
   "platforms": [
@@ -12,6 +12,13 @@
     "storage"
   ],
   "contributions": [
+    {
+      "id": "limits-home",
+      "kind": "home-widget",
+      "title": "Лимиты агентов",
+      "entry": "widget/home.html",
+      "defaultSize": { "columns": 4, "rows": 2 }
+    },
     {
       "id": "chatgpt-limits",
       "kind": "canvas-app",
