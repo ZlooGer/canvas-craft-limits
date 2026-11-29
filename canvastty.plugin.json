@@ -1,10 +1,10 @@
 {
   "apiVersion": 2,
-  "id": "local.craft-codex-limits",
-  "name": "Лимиты агентов Craft",
-  "version": "1.0.0",
+  "id": "local.hermes-chatgpt-limits",
+  "name": "Лимиты агентов",
+  "version": "2.0.0",
   "minHostVersion": "1.8.5",
-  "description": "Отдельные профили Codex для Craft Anything, лимиты и порядок аккаунтов.",
+  "description": "Раздельные аккаунты и лимиты Hermes и CraftAnything.",
   "platforms": [
     "canvastty"
   ],
@@ -13,9 +13,9 @@
   ],
   "contributions": [
     {
-      "id": "craft-limits",
+      "id": "chatgpt-limits",
       "kind": "canvas-app",
-      "title": "Лимиты агентов Craft",
+      "title": "Лимиты агентов",
       "entry": "widget/index.html",
       "defaultSize": {
         "width": 880,
@@ -28,6 +28,12 @@
     }
   ],
   "services": [
+    {
+      "id": "hermes-usage",
+      "title": "Лимиты Hermes",
+      "description": "Читает лимиты, по кнопке выставляет приоритет в Hermes и показывает доступные сбросы подключённого Codex.",
+      "entry": "service/hermes.mjs"
+    },
     {
       "id": "craft-usage",
       "title": "Лимиты агентов Craft",

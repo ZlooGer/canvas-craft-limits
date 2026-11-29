@@ -18,7 +18,7 @@ body { margin: 0; background: var(--surface); color: var(--text); }
 main { padding: clamp(.65rem, 3vw, 1rem); }
 .heading { display: flex; justify-content: space-between; align-items: flex-start; gap: .65rem; }
 h1 { margin: 0; line-height: 1.15; font-size: clamp(1.1rem, 4vw, 1.4rem); letter-spacing: -.025em; }
-#model { margin: .25rem 0 0; font-size: .79rem; color: var(--muted); overflow-wrap: anywhere; }
+[data-field="model"] { margin: .25rem 0 0; font-size: .79rem; color: var(--muted); overflow-wrap: anywhere; }
 button {
   font: inherit; font-size: .8rem; font-weight: 650; color: var(--text);
   padding: .4rem .65rem; background: #232e45; border: 1px solid #536381;
@@ -27,10 +27,11 @@ button {
 button:hover { background: #2e3c59; }
 button:disabled { opacity: .6; cursor: wait; }
 button:focus-visible { outline: 2px solid var(--short); outline-offset: 3px; }
-#accounts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .7rem; margin: .75rem 0; }
+[data-field="accounts"] { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .7rem; margin: .75rem 0; }
 .account { min-width: 0; display: flex; flex-direction: column; padding: .75rem; background: var(--card); border: 1px solid var(--border); border-radius: .9rem; }
 .account-header { min-width: 0; display: flex; justify-content: space-between; align-items: flex-start; gap: .35rem; min-height: 1.4rem; }
 .account h2 { margin: 0; min-width: 0; overflow-wrap: anywhere; font-size: .9rem; line-height: 1.25; cursor: text; }
+.name-action { flex: none; padding: .1rem .35rem; }
 .account-name-input { min-width: 0; width: 100%; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--short); border-radius: .3rem; padding: .15rem .25rem; }
 .position { flex: none; font-size: .72rem; color: var(--muted); border: 1px solid var(--border); border-radius: .3rem; padding: .02rem .3rem; }
 .account small { color: #ffceaa; font-weight: normal; }
@@ -60,7 +61,7 @@ dt { color: var(--muted); font-size: .8rem; }
 .prefer:disabled { cursor: default; }
 footer { color: var(--muted); }
 footer p { margin: .15rem 0; font-size: .76rem; }
-#status[data-error] { color: #ffd09c; }
+[data-field="status"][data-error] { color: #ffd09c; }
 
 .account h2 { font-size: 1rem; }
 .reset, .credits, .billing, footer p { font-size: .85rem; }
@@ -74,5 +75,6 @@ html[data-movable] #move-handle:active { cursor: grabbing; }
 h1 { display: flex; align-items: center; gap: .55rem; }
 h1 img { flex: none; width: 28px; height: 28px; }
 
-.craft-actions { display:flex; gap:.5rem; padding:.4rem 0; flex-wrap:wrap; }
-.account-header .name-action { flex:none; padding:.15rem .35rem; }
+nav, .panel-actions { display:flex; flex-wrap:wrap; gap:.5rem; margin-bottom:.65rem; }
+nav [aria-pressed="true"] { border-color:var(--short); }
+.account-email { overflow-wrap:anywhere; margin:.25rem 0; }

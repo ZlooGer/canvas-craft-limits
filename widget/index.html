@@ -3,30 +3,43 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Лимиты агентов Craft</title>
+  <title>Лимиты агентов</title>
   <link rel="stylesheet" href="./widget.css">
   <script src="canvastty-plugin://host/sdk.js" defer></script>
   <script src="./widget.js" defer></script>
 </head>
 <body>
-  <div class="craft-actions"><button id="add" type="button">＋ Аккаунт</button><button id="launch" type="button">Запустить Craft</button></div>
-<main>
+  <main>
     <header class="heading">
       <div id="move-handle" title="Перетащите окно за заголовок">
-        <h1><img src="./hermes.png" width="28" height="28" alt="">Лимиты агентов Craft</h1>
-        <p id="model" hidden></p>
+        <h1><img src="./hermes.png" width="28" height="28" alt="">Лимиты агентов</h1>
       </div>
       <div class="controls">
         <label id="pin-control" hidden><input type="checkbox" id="pin" disabled> Закрепить</label>
-        <button id="refresh" type="button" aria-label="Обновить лимиты" title="Обновить лимиты">Обновить</button>
+
       </div>
     </header>
-    <div id="accounts" aria-label="Аккаунты OpenAI Codex"></div>
+    <nav aria-label="Менеджеры аккаунтов">
+      <button type="button" data-tab="hermes" aria-pressed="true">Hermes</button>
+      <button type="button" data-tab="craft" aria-pressed="false">CraftAnything</button>
+    </nav>
+    <div id="panels"></div>
+    <template id="panel-template">
+      <section>
+        <div class="panel-actions">
+          <button type="button" data-field="refresh">Обновить</button>
+          <button type="button" data-field="add">Войти / добавить аккаунт</button>
+          <button type="button" data-field="launch" hidden>Запустить Craft</button>
+        </div>
+        <p data-field="model" hidden></p>
+    <div data-field="accounts" aria-label="Аккаунты OpenAI Codex"></div>
     <footer>
-      <p id="status" role="status">Подключаемся к Hermes…</p>
-      <p>Последнее успешное обновление: <time id="updated">—</time></p>
-      <p id="action" role="status"></p>
+      <p data-field="status" role="status">Подключаемся к Hermes…</p>
+      <p>Последнее успешное обновление: <time data-field="updated">—</time></p>
+      <p data-field="action" role="status"></p>
     </footer>
+      </section>
+    </template>
   </main>
 </body>
 </html>
