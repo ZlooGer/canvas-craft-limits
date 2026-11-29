@@ -1,0 +1,14 @@
+.env*
+**/auth.json
+**/profiles.json
+**/profiles/
+**/config.toml
+**/settings.json
+**/plugin-storage/
+**/plugin-secrets/
+**/backup*/
+*.bak
+*.log
+*.tmp
+*.zip
+node_modules/

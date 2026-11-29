@@ -1,0 +1,38 @@
+{
+  "apiVersion": 2,
+  "id": "local.craft-codex-limits",
+  "name": "Лимиты агентов Craft",
+  "version": "1.0.0",
+  "minHostVersion": "1.8.5",
+  "description": "Отдельные профили Codex для Craft Anything, лимиты и порядок аккаунтов.",
+  "platforms": [
+    "canvastty"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "contributions": [
+    {
+      "id": "craft-limits",
+      "kind": "canvas-app",
+      "title": "Лимиты агентов Craft",
+      "entry": "widget/index.html",
+      "defaultSize": {
+        "width": 880,
+        "height": 580
+      },
+      "minSize": {
+        "width": 280,
+        "height": 240
+      }
+    }
+  ],
+  "services": [
+    {
+      "id": "craft-usage",
+      "title": "Лимиты агентов Craft",
+      "description": "Управляет отдельными профилями Codex и получает лимиты через Codex CLI.",
+      "entry": "service/usage.mjs"
+    }
+  ]
+}
