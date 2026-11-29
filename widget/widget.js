@@ -1,5 +1,18 @@
 'use strict';
 const host = window.CanvasTTYPlugin;
+async function migrateLegacy() {
+  const marker = 'hermes-legacy-imported';
+  if (await host.storage.get(marker)) return;
+  const legacy = await host.service.request('hermes-usage', 'settings.legacy');
+  for (const key of ['account-display-names-by-id', 'account-display-names',
+    'account-display-numbers-by-id', 'account-subscription-end-dates', 'positionPinned']) {
+    if (Object.hasOwn(legacy, key) && (await host.storage.get(key)) == null) {
+      await host.storage.set(key, legacy[key]);
+    }
+  }
+  await host.storage.set(marker, true);
+}
+const migration = migrateLegacy().catch(() => false);
 function createPanel(panel, craft) {
 const field = name => panel.querySelector(`[data-field="${name}"]`);
 const refresh = field('refresh'), accounts = field('accounts'), status = field('status');
@@ -449,6 +462,7 @@ document.addEventListener('visibilitychange', () => {
   if (visible()) void sync('usage.get', true);
 });
 async function start() {
+  await migration;
   try {
     await Promise.all([
       loadNames(aliasKey, aliases, value => value === null || typeof value === 'string'),
@@ -536,7 +550,7 @@ window.addEventListener('message', event => {
   document.querySelector('#pin-control').hidden = false;
   applyPin();
 });
-host.storage.get('positionPinned').then(value => {
+migration.then(() => host.storage.get('positionPinned')).then(value => {
   pin.checked = value === true;
   applyPin();
 }).catch(() => {}).finally(() => { pin.disabled = false; });

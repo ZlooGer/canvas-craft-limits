@@ -458,6 +458,24 @@ function serve() {
     if (!Number.isSafeInteger(request.id)) return;
     const { id, method, params } = request;
     if (!initialized) return send({ id, error: { code: -32000, message: 'Service not initialized' } });
+    if (method === 'settings.legacy' && params == null) {
+      const keys = ['account-display-names-by-id', 'account-display-names',
+        'account-display-numbers-by-id', 'account-subscription-end-dates', 'positionPinned'];
+      const read = async () => {
+        if (!process.env.APPDATA) return {};
+        const file = join(process.env.APPDATA, 'canvastty', 'plugin-storage', 'local.hermes-chatgpt-limits.json');
+        try {
+          const data = JSON.parse(await readFile(file, 'utf8'));
+          return Object.fromEntries(keys.filter(key => Object.hasOwn(data, key)).map(key => [key, data[key]]));
+        } catch (error) {
+          if (error.code === 'ENOENT') return {};
+          throw error;
+        }
+      };
+      void read().then(result => send({ id, result }),
+        () => send({ id, error: { code: -32000, message: 'Legacy settings unavailable' } }));
+      return;
+    }
     if (method === 'profile.login' && params == null) {
       const script = process.env.SystemRoot && join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
       if (!script) return send({ id, error: { code: -32000, message: 'Windows required' } });
