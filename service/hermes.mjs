@@ -420,6 +420,7 @@ function serve() {
   let orderRequestedAt = null;
   let emails = new Map();
   let identitiesPending = null;
+  let loginChild = null;
   function readIdentities() {
     if (!identitiesPending) {
       const next = new Map();
@@ -440,6 +441,7 @@ function serve() {
   function close() {
     if (closed) return;
     closed = true;
+    loginChild?.kill();
     cli.stop();
     input.close();
     process.stdin.pause();
@@ -477,13 +479,40 @@ function serve() {
       return;
     }
     if (method === 'profile.login' && params == null) {
-      const script = process.env.SystemRoot && join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-      if (!script) return send({ id, error: { code: -32000, message: 'Windows required' } });
-      const child = spawn(script, ['-NoProfile', '-Command', "& (Join-Path $env:LOCALAPPDATA 'hermes\\bin\\hermes.exe') auth add openai-codex --type oauth --browser; if ($LASTEXITCODE -ne 0) { Read-Host 'Press Enter to close' }"], {
-        env: { ...process.env, HERMES_HOME: hermesHome() }, detached: true, stdio: 'ignore',
+      if (loginChild) return send({ id, result: { state: 'pending' } });
+      const env = { ...process.env, HERMES_HOME: hermesHome(), PYTHONUNBUFFERED: '1', NO_COLOR: '1' };
+      delete env.ELECTRON_RUN_AS_NODE;
+      const child = spawn(join(localAppData(), 'hermes', 'bin', 'hermes.exe'),
+        ['auth', 'add', 'openai-codex', '--type', 'oauth', '--browser'],
+        { env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+      loginChild = child;
+      let replied = false;
+      const reply = state => {
+        if (replied) return;
+        replied = true;
+        clearTimeout(timer);
+        process.stderr.write(`[hermes-login] ${state}\n`);
+        if (!closed) send({ id, result: { state } });
+      };
+      const timer = setTimeout(() => reply('pending'), 10_000);
+      let tail = '';
+      child.stdout.setEncoding('utf8').on('data', chunk => {
+        // Never forward CLI output: it can contain an OAuth URL or device code.
+        const text = tail + chunk;
+        tail = text.slice(-256);
+        if (text.includes('Browser opened for OpenAI authorization.')) reply('browserOpened');
+        if (text.includes('Could not open the browser automatically; use the URL above.')) {
+          reply('browserUnavailable');
+          child.kill();
+        }
       });
-      child.once('error', () => send({ id, error: { code: -32000, message: 'Login could not start' } }));
-      child.once('spawn', () => { child.unref(); send({ id, result: { started: true } }); });
+      child.stderr.resume();
+      child.once('error', error => reply(error.code === 'ENOENT' ? 'missing' : 'failed'));
+      child.once('close', code => {
+        loginChild = null;
+        if (!closed) reply(code === 0 ? 'completed' : 'failed');
+        if (code === 0 && !closed) { feed.refresh(true); void updateOrder(); }
+      });
       return;
     }
     if (method === 'reset.redeem') {

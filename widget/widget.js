@@ -74,7 +74,10 @@ function metric(label, used, period, resetAt) {
       circle.setAttribute(key, String(value));
     }
     circle.setAttribute('class', kind);
-    if (kind === 'fill') circle.setAttribute('stroke-dasharray', `${remaining} 100`);
+    if (kind === 'fill') {
+      circle.setAttribute('transform', 'rotate(-90 32 32)');
+      circle.setAttribute('stroke-dasharray', `${remaining} 100`);
+    }
     svg.append(circle);
   }
   ring.append(svg, element('strong', valid ? `${remaining}%` : '—'));
@@ -303,11 +306,10 @@ function draw(snapshot) {
     const list = element('dl');
     list.append(metric('5 часов', row.fiveHour, 'short', row.fiveHourReset), metric('Неделя', row.weekly, 'week', row.weeklyReset));
     card.append(header);
-    if (row.email) {
-      const email = element('small', row.email);
-      email.className = 'account-email';
-      card.append(email);
-    }
+    const email = element('small', row.email ?? '');
+    email.className = 'account-email';
+    if (row.email) email.title = row.email;
+    card.append(email);
     card.append(list);
     if (Object.hasOwn(states, row.status)) {
       const state = element('small', states[row.status]);
@@ -500,11 +502,26 @@ function button(text, fn) {
   return b;
 }
 async function mutate(method, params) {
+  const login = method === 'profile.login';
+  if (login) action.textContent = 'Запрашиваем запуск входа…';
   try {
-    await rpc(method, params);
-    action.textContent = method === 'profile.login' ? 'Завершите вход в браузере, затем нажмите «Обновить».' : method === 'profile.select' ? 'Профиль выбран для новых запусков Craft.' : method === 'craft.launch' ? 'Craft запущен.' : '';
-  } catch {
-    action.textContent = method === 'craft.launch' ? 'Не удалось запустить Craft. Проверьте выбранный профиль и закройте уже открытый Craft.' : 'Не удалось выполнить действие. Проверьте разрешение нативного сервиса.';
+    const result = await rpc(method, params);
+    if (login) {
+      const messages = {
+        browserOpened: 'Страница входа открыта. Завершите вход в браузере, затем нажмите «Обновить».',
+        completed: 'Вход завершён. Обновляем список аккаунтов.',
+        pending: 'Открытие браузера пока не подтверждено. Если страница входа появилась, завершите вход и нажмите «Обновить».',
+        missing: 'Hermes не найден. Проверьте установку в %LOCALAPPDATA%\\hermes\\bin.',
+        browserUnavailable: 'Hermes не смог открыть браузер. Проверьте браузер по умолчанию в Windows.',
+        failed: 'Hermes завершил команду входа с ошибкой. Повторите попытку.',
+      };
+      action.textContent = Object.hasOwn(messages, result?.state) ? messages[result.state] : messages.pending;
+    } else {
+      action.textContent = method === 'profile.select' ? 'Профиль выбран для новых запусков Craft.' : method === 'craft.launch' ? 'Craft запущен.' : '';
+    }
+  } catch (error) {
+    const blocked = /native code is turned off|нативный код этого плагина выключен/i.test(String(error?.message ?? error));
+    action.textContent = login && blocked ? 'Вход не запущен: в CanvasTTY откройте Настройки → Агенты → Нативный код расширений и проверьте разрешение для «Лимитов агентов».' : login ? 'Запуск входа не подтверждён. Открытие браузера не проверено.' : method === 'craft.launch' ? 'Не удалось запустить Craft. Проверьте выбранный профиль и закройте уже открытый Craft.' : 'Не удалось выполнить действие. Проверьте разрешение нативного сервиса.';
   }
   await sync('usage.get');
 }

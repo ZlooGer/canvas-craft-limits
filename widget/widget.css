@@ -12,7 +12,6 @@
 html { overflow: auto; }
 .reorder { flex: none; cursor: grab; padding: .1rem .35rem; }
 .drop-target { outline: 2px solid var(--short); outline-offset: -2px; }
-.account-header { flex-wrap: wrap; }
 .account { overflow-wrap: anywhere; }
 body { margin: 0; background: var(--surface); color: var(--text); }
 main { padding: clamp(.65rem, 3vw, 1rem); }
@@ -27,10 +26,10 @@ button {
 button:hover { background: #2e3c59; }
 button:disabled { opacity: .6; cursor: wait; }
 button:focus-visible { outline: 2px solid var(--short); outline-offset: 3px; }
-[data-field="accounts"] { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .7rem; margin: .75rem 0; }
+[data-field="accounts"] { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); grid-auto-rows: 1fr; gap: .7rem; margin: .75rem 0; }
 .account { min-width: 0; display: flex; flex-direction: column; padding: .75rem; background: var(--card); border: 1px solid var(--border); border-radius: .9rem; }
-.account-header { min-width: 0; display: flex; justify-content: space-between; align-items: flex-start; gap: .35rem; min-height: 1.4rem; }
-.account h2 { margin: 0; min-width: 0; overflow-wrap: anywhere; font-size: .9rem; line-height: 1.25; cursor: text; }
+.account-header { min-width: 0; display: flex; align-items: center; gap: .35rem; min-height: 1.65rem; }
+.account h2 { flex: 1; margin: 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: .9rem; line-height: 1.25; cursor: text; }
 .name-action { flex: none; padding: .1rem .35rem; }
 .account-name-input { min-width: 0; width: 100%; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--short); border-radius: .3rem; padding: .15rem .25rem; }
 .position { flex: none; font-size: .72rem; color: var(--muted); border: 1px solid var(--border); border-radius: .3rem; padding: .02rem .3rem; }
@@ -46,7 +45,7 @@ dt { color: var(--muted); font-size: .8rem; }
 .ring svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 .ring circle { fill: none; stroke-width: 4; }
 .ring .track { stroke: #37435b; }
-.ring .fill { stroke: var(--accent); transform: rotate(-90deg); transform-origin: center; }
+.ring .fill { stroke: var(--accent); }
 .ring[data-low] { --accent: #ff9a85; }
 .ring strong { position: relative; font-size: 1rem; font-variant-numeric: tabular-nums; }
 .controls { display: flex; flex-wrap: wrap; justify-content: end; align-items: center; gap: .5rem; }
@@ -77,4 +76,4 @@ h1 img { flex: none; width: 28px; height: 28px; }
 
 nav, .panel-actions { display:flex; flex-wrap:wrap; gap:.5rem; margin-bottom:.65rem; }
 nav [aria-pressed="true"] { border-color:var(--short); }
-.account-email { overflow-wrap:anywhere; margin:.25rem 0; }
+.account-email { display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; margin:.25rem 0; min-height:1.4em; }
