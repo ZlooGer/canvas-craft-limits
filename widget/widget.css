@@ -2,18 +2,18 @@
   color-scheme: dark;
   font: 15px/1.4 "Segoe UI", system-ui, sans-serif;
   --surface: #121725;
-  --card: #1b2233;
+  --card: rgb(27 34 51 / 78%);
   --border: #343e55;
   --text: #f5f7ff;
   --muted: #aab6cb;
   --short: #7ce7d2;
   --week: #b6a2ff;
 }
-html { overflow: auto; }
+html { overflow: auto; background: transparent; }
 .reorder { flex: none; cursor: grab; padding: .1rem .35rem; }
 .drop-target { outline: 2px solid var(--short); outline-offset: -2px; }
 .account { overflow-wrap: anywhere; }
-body { margin: 0; background: var(--surface); color: var(--text); }
+body { margin: 0; background: transparent; color: var(--text); }
 main { padding: clamp(.65rem, 3vw, 1rem); }
 .heading { display: flex; justify-content: space-between; align-items: flex-start; gap: .65rem; }
 h1 { margin: 0; line-height: 1.15; font-size: clamp(1.1rem, 4vw, 1.4rem); letter-spacing: -.025em; }
@@ -33,7 +33,7 @@ button:focus-visible { outline: 2px solid var(--short); outline-offset: 3px; }
 .name-action { flex: none; padding: .1rem .35rem; }
 .account-name-input { min-width: 0; width: 100%; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--short); border-radius: .3rem; padding: .15rem .25rem; }
 .position { flex: none; font-size: .72rem; color: var(--muted); border: 1px solid var(--border); border-radius: .3rem; padding: .02rem .3rem; }
-.account small { color: #ffceaa; font-weight: normal; }
+.account small { color: #ffceaa; font-weight: 550; }
 .account-state { flex: none; align-self: center; font-size: .72rem; }
 dl { display: grid; grid-template-columns: 1fr 1fr; gap: .35rem; margin: .65rem 0 0; }
 .metric { display: grid; justify-items: center; gap: .35rem; }
@@ -71,9 +71,13 @@ dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 html[data-movable] #move-handle { cursor: grab; touch-action: none; user-select: none; }
 html[data-movable] #move-handle:active { cursor: grabbing; }
 
-h1 { display: flex; align-items: center; gap: .55rem; }
-h1 img { flex: none; width: 28px; height: 28px; }
+.heading { margin-bottom: .65rem; }
 
-nav, .panel-actions { display:flex; flex-wrap:wrap; gap:.5rem; margin-bottom:.65rem; }
+
+nav, .panel-actions { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; margin-bottom:.65rem; }
 nav [aria-pressed="true"] { border-color:var(--short); }
 .account-email { display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; margin:.25rem 0; min-height:1.4em; }
+
+[data-field="model"], .position, .metric-reset, dt,
+.reset, .credits, .billing, footer p, #pin-control { font-weight: 550; }
+.panel-actions > [data-field="refresh"] { margin-left: auto; }

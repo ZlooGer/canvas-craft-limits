@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Лимиты агентов</title>
-  <link rel="stylesheet" href="./widget.css">
+  <link rel="stylesheet" href="./widget.css?v=2.1.2">
   <script src="canvastty-plugin://host/sdk.js" defer></script>
   <script src="./widget.js" defer></script>
 </head>
@@ -12,7 +12,7 @@
   <main>
     <header class="heading">
       <div id="move-handle" title="Перетащите окно за заголовок">
-        <h1><img src="./limits.svg" width="28" height="28" alt="">Лимиты агентов</h1>
+        <h1>Лимиты агентов</h1>
       </div>
       <div class="controls">
         <label id="pin-control" hidden><input type="checkbox" id="pin" disabled> Закрепить</label>
@@ -41,9 +41,9 @@
     <template id="panel-template">
       <section>
         <div class="panel-actions">
-          <button type="button" data-field="refresh">Обновить</button>
           <button type="button" data-field="add">Войти / добавить аккаунт</button>
           <button type="button" data-field="launch" hidden>Запустить Craft</button>
+          <button type="button" data-field="refresh">Обновить</button>
         </div>
         <p data-field="model" hidden></p>
     <div data-field="accounts" aria-label="Аккаунты OpenAI Codex"></div>

@@ -1,0 +1,8 @@
+/* Local CanvasTTY fix: only the Agent Limits plugin surfaces. */
+.plugin-canvas-card:has(iframe[src^="canvastty-plugin://local.agent-limits/"]),
+.plugin-widget:has(iframe[src^="canvastty-plugin://local.agent-limits/"]) {
+  background: transparent;
+}
+.plugin-canvas-card:has(iframe[src^="canvastty-plugin://local.agent-limits/"]) > .plugin-canvas-card__header {
+  background: rgb(18 23 37 / 42%);
+}
