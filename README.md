@@ -33,11 +33,22 @@ Requirements: Windows, original CanvasTTY with Plugin API 2 (manifest minimum: 1
    https://github.com/ZlooGer/canvas-craft-limits
    ```
 
-3. Check and install the package. Add its HOME tile or open its canvas app.
+3. Check and install the package. CanvasTTY automatically adds the **Agent Limits** tile to HOME; click it to open the plugin window.
 4. Review the services and allow the plugin's native code in **Settings → Agents → Extension native code** for local account data and actions. Without permission, the interface explains that the service is unavailable.
 5. Click **Sign in / add account**, finish the normal browser sign-in, then click **Refresh**.
 
 For updates, use the same repository in CanvasTTY's plugin settings. The installer fetches the default branch and applies its normal validation and native-service trust checks. Changed native code may require renewed permission. [GitHub Releases](https://github.com/ZlooGer/canvas-craft-limits/releases/latest) also provides a ready-to-use ZIP, source archives and SHA-256 checksums. No npm build is needed for this plugin.
+
+## Show or hide the HOME tile
+
+The HOME tile opens the plugin window. Once installed, it stays in your HOME layout across CanvasTTY restarts. Its label follows the host language: **Agent Limits** in English and **Лимиты Агентов** in Russian.
+
+To hide or restore it, open **Settings → Appearance → Home screen**, scroll to **HOME composition**, and find **Лимиты Агентов** (the manifest title):
+
+- **Remove from HOME** hides the tile.
+- **Add to HOME** restores a tile you previously removed.
+
+Changes are saved automatically. Hiding the tile leaves the plugin enabled and installed, with its accounts and settings retained. To open the window without the tile, go to **Settings → Plugins → Лимиты Агентов** and click **Open** beside its canvas app in the contributions list.
 
 ## Language and account controls
 
