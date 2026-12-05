@@ -1,33 +1,69 @@
-# Лимиты агентов
+# Agent Limits for CanvasTTY
 
-Единая плитка CanvasTTY для Windows с вкладками Hermes и CraftAnything. Обе показывают аккаунты Codex, лимиты за пять часов и неделю, сбросы, состояние, email и приоритеты. Hermes использует существующий пул Hermes и его штатный OAuth. Кнопка «Использовать первым» меняет приоритет новых сессий с `fill_first`, а не авторизацию уже запущенной сессии.
+**English** · [Русский](README.ru.md)
 
-Начиная с v2.0.1 у объединённой плитки свой ID, чтобы CanvasTTY мог установить её рядом со старыми. При первом запуске с разрешённым нативным сервисом она переносит имена, номера, даты подписки и закрепление из локальных настроек прежней плитки Hermes, не перезаписывая новые значения. CraftAnything продолжает использовать прежние локальные профили, порядок и `CODEX_HOME`; авторизации не копируются, повторный вход при исправных учётных данных не нужен. Перед обновлением сохраните копии пакетов плагинов, их настроек и каталога `%LOCALAPPDATA%\CanvasTTY-CraftCodex`, если он существует. Не удаляйте старый Craft-плагин до проверки объединённой плитки.
+[![Release](https://img.shields.io/github/v/release/ZlooGer/canvas-craft-limits)](https://github.com/ZlooGer/canvas-craft-limits/releases/latest)
+![Windows](https://img.shields.io/badge/platform-Windows-blue)
+![Plugin API 2](https://img.shields.io/badge/CanvasTTY-Plugin_API_2-green)
 
-## Плитка HOME и разрешения
+Keep Hermes and CraftAnything account limits on your canvas. Install directly from GitHub in the original [CanvasTTY](https://github.com/howdeploy/CanvasTTY); no host rebuild or separate installer is required.
 
-Начиная с v2.0.3, откройте «Настройки → Оформление → Состав HOME» и нажмите «Добавить на HOME» у «Лимиты агентов». Новая плитка `local.agent-limits:limits-home` открывает или фокусирует существующее окно `local.agent-limits:chatgpt-limits` с вкладками Hermes и CraftAnything. Старые плагины оставьте отключёнными.
+![Agent Limits in English](docs/screenshots/agent-limits.en.png)
 
-Если CanvasTTY блокирует сервис после обновления, откройте «Настройки → Агенты → Нативный код расширений» и после проверки разрешите оба сервиса объединённого плагина. Это разрешение на выполнение кода, не повторный вход в аккаунт.
+*Plugin content in the official CanvasTTY 2.0.0 renderer. All names, limits, dates and saved resets are synthetic. No email addresses or real account data are shown.*
 
-Авторизация остаётся раздельной: вкладка Hermes использует его собственный пул OAuth, а CraftAnything запускает Codex CLI с отдельным `CODEX_HOME` для каждого профиля. Плагин не импортирует и не синхронизирует токены, не переключает Hermes на другой runtime и не объединяет лимиты двух профилей по совпадению email.
+## Features
 
-## Установка и обновление
+- Separate Hermes and CraftAnything tabs, with a launcher on HOME.
+- Five-hour and weekly remaining capacity, reset times and last successful refresh.
+- Account aliases, manual subscription end dates and queue priority. Drag the account handle or use Alt + arrow keys to reorder.
+- Saved resets directly on the matching Hermes account card: confirmation before spending, cancellation, and account/credit rechecks through the existing service.
+- CraftAnything backend status and a direct Codex fallback with separate profiles, sign-in, selection and launch controls.
+- English and Russian content through CanvasTTY's existing language setting, including messages, tooltips and dates.
+- Compact controls, readable labels and the existing account cards and limit rings. Accidental text selection is disabled inside the plugin; name and date fields remain editable.
 
-В CanvasTTY откройте «Настройки → Плагины» и укажите HTTPS-адрес корня публичного GitHub-репозитория, в котором `canvastty.plugin.json` находится в корне. После проверки исходников разрешите нативный сервис и добавьте плитку «Лимиты агентов». Для обновлений используйте тот же адрес в настройках плагинов. Изменение нативного сервиса может потребовать повторного разрешения. Не используйте архив профилей как установочный пакет.
+## Install
 
-Установите Codex для Windows (через npm или штатную установку Codex) и Craft Anything. В плитке добавьте профиль, нажмите «Войти», завершите штатный OAuth в браузере и обновите карточку. Профили используют разные `CODEX_HOME`; Codex хранит авторизацию в Windows Credential Manager (`keyring`). Плагин не копирует токены из Hermes или стандартного профиля Codex.
+Requirements: Windows, original CanvasTTY with Plugin API 2 (manifest minimum: 1.8.5; tested on 2.0.0), and installed Hermes for Hermes account data. Direct Codex mode also needs Codex CLI and CraftAnything. The plugin does not install these applications.
 
-## Работа
+1. Open CanvasTTY → **Settings → Plugins**.
+2. Paste the repository URL:
 
-Карандаш задаёт имя; кнопка возврата восстанавливает email или «Аккаунт N». Перетаскивание меняет приоритет, не меняя выбранный аккаунт. При выборе плагин добавляет собственный бэкенд через `ai add --kind agent_cli --model codex`, настраивает `ai program` на лаунчер профиля и выбирает его через `ai builder`. Существующие бэкенды не удаляются. Изменение применяется к новым запускам, а не к работающему процессу Codex. При исчерпании лимита плагин показывает ближайший доступный профиль по очереди; решение о переключении принимает пользователь. Текущая задача не запускается повторно автоматически.
+   ```text
+   https://github.com/ZlooGer/canvas-craft-limits
+   ```
 
-## Управление из Hermes
+3. Check and install the package. Add its HOME tile or open its canvas app.
+4. Review the services and allow the plugin's native code in **Settings → Agents → Extension native code** for local account data and actions. Without permission, the interface explains that the service is unavailable.
+5. Click **Sign in / add account**, finish the normal browser sign-in, then click **Refresh**.
 
-Из терминала Hermes запустите `node <путь-к-плагину>/service/usage.mjs` с одной из команд: `list`, `refresh`, `add`, `login ID`, `select ID`, `rename ID ИМЯ`, `reset ID`, `prefer ID [TARGET]`, `launch`. Используйте ID из `list`. Команды и плитка работают с одним локальным состоянием. Не прикладывайте вывод `refresh` к публичным отчётам: в нём могут быть email аккаунтов.
+For updates, use the same repository in CanvasTTY's plugin settings. The installer fetches the default branch and applies its normal validation and native-service trust checks. Changed native code may require renewed permission. [GitHub Releases](https://github.com/ZlooGer/canvas-craft-limits/releases/latest) also provides a ready-to-use ZIP, source archives and SHA-256 checksums. No npm build is needed for this plugin.
 
-## Версия 2.1.2
+## Language and account controls
 
-Кнопка «Обновить» выровнена по правому краю строки действий. Мелкие подписи стали чуть жирнее; картинка рядом с названием убрана из окна и плитки HOME. Фон содержимого прозрачный, карточки аккаунтов полупрозрачные. Ссылка на CSS содержит версию, чтобы при обновлении не использовался прежний стиль из кэша.
+Change the language in CanvasTTY settings. HOME and canvas content follow SDK `appearance.locale`; only the plugin view reloads when the language changes. Saved aliases and subscription dates remain in SDK storage. The host-owned title comes from the manifest and keeps the plugin's Russian name.
 
-В CanvasTTY 2.0.0 внешняя рамка приложения имеет собственную непрозрачную заливку. Для неё предусмотрен отдельный совместимый стиль `compat/canvastty-agent-limits.css`, ограниченный окнами этого плагина. Его применение в установленной сборке хоста — отдельная локальная правка; установка одного плагина не изменяет файлы CanvasTTY.
+Use the pencil, double-click or F2 to rename; **↶** restores the default name. Subscription dates are entered manually and do not change provider billing. **Use first** changes priority for new sessions; Hermes auto-balancing can change that order. Running tasks are not restarted automatically.
+
+In Hermes mode, the Craft tab reports configured backends, not the identity or model of an active session. Direct Codex profiles use separate `CODEX_HOME` directories and the Windows credential store. Tokens are not copied from Hermes or the default Codex profile. Existing Craft backends are retained.
+
+The existing command interface remains available:
+
+```text
+node <plugin-directory>/service/usage.mjs list
+node <plugin-directory>/service/usage.mjs refresh
+```
+
+Other commands: `add`, `login ID`, `select ID`, `rename ID NAME`, `reset ID`, `prefer ID [TARGET]`, `launch`. Use IDs from `list`; command output can contain private account information and should not be posted publicly.
+
+## SDK limits and compatibility
+
+The official SDK does not expose background transparency, the outer window border or text selection in the host-owned title. An ineffective transparency slider is therefore omitted. Cards retain their existing styling. See [compatibility evidence and the API proposal](COMPATIBILITY.md).
+
+Version 2.2.0 was checked against official CanvasTTY 2.0.0. Its unchanged renderer, preload and SDK passed 33 integration checks covering language changes, saved settings, cards, reset confirmation/cancellation and a 280 px layout. Service interactions used synthetic data; no real saved resets were spent. The host and installer were not rebuilt.
+
+## Privacy
+
+Releases contain plugin source, documentation and synthetic screenshots. Profiles, account settings, credentials and tokens are excluded. Native services work with local user data under the permissions granted in CanvasTTY; keep that data out of public issues and screenshots.
+
+[Changelog](CHANGELOG.md) · [Русский](README.ru.md) · [Plugin SDK](https://github.com/howdeploy/CanvasTTY/blob/main/docs/plugin-api.d.ts)

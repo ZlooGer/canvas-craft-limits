@@ -3,29 +3,31 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Лимиты агентов</title>
-  <link rel="stylesheet" href="./widget.css?v=2.1.2">
+  <title>Лимиты Агентов</title>
+  <link rel="stylesheet" href="./widget.css?v=2.2.0">
   <script src="canvastty-plugin://host/sdk.js" defer></script>
-  <script src="./widget.js" defer></script>
+  <script src="./i18n.js?v=2.2.0" defer></script>
+  <script src="./widget.js?v=2.2.0" defer></script>
 </head>
 <body>
   <main>
-    <header class="heading">
-      <div id="move-handle" title="Перетащите окно за заголовок">
-        <h1>Лимиты агентов</h1>
-      </div>
-      <div class="controls">
-        <label id="pin-control" hidden><input type="checkbox" id="pin" disabled> Закрепить</label>
-
-      </div>
+    <div class="visually-hidden">
+      <h1>Лимиты Агентов</h1>
+    </div>
+    <header class="toolbar">
+      <nav aria-label="Менеджеры аккаунтов">
+        <button type="button" data-tab="hermes" aria-pressed="true">Hermes</button>
+        <button type="button" data-tab="craft" aria-pressed="false">CraftAnything</button>
+      </nav>
+      <div id="panel-commands"></div>
     </header>
-    <nav aria-label="Менеджеры аккаунтов">
-      <button type="button" data-tab="hermes" aria-pressed="true">Hermes</button>
-      <button type="button" data-tab="craft" aria-pressed="false">CraftAnything</button>
-    </nav>
     <div id="panels"></div>
     <template id="craft-monitor">
       <section>
+        <div class="panel-actions">
+          <button type="button" data-integration-login>Войти / добавить аккаунт</button>
+          <button type="button" data-integration-refresh>Обновить</button>
+        </div>
         <h2>Интеграция CraftAnything → Hermes</h2>
         <p role="status" data-integration-status></p>
         <dl>
@@ -34,7 +36,6 @@
           <dt>Авторизация</dt><dd>В режиме Hermes входом управляет Hermes Agent. Аккаунт текущего запуска не подтверждён.</dd>
           <dt>Лимиты</dt><dd>Лимиты Hermes см. на вкладке Hermes. Какие аккаунты и лимиты относятся к запуску Craft, не подтверждено.</dd>
         </dl>
-        <button type="button" data-integration-refresh>Обновить статус</button>
         <button type="button" data-codex-fallback aria-expanded="false">Прямой Codex — резервный режим</button>
       </section>
     </template>
@@ -48,8 +49,10 @@
         <p data-field="model" hidden></p>
     <div data-field="accounts" aria-label="Аккаунты OpenAI Codex"></div>
     <footer>
+      <div class="summary-line" tabindex="0" role="group" aria-label="Состояние лимитов и время обновления">
       <p data-field="status" role="status">Подключаемся к Hermes…</p>
       <p>Последнее успешное обновление: <time data-field="updated">—</time></p>
+      </div>
       <p data-field="action" role="status"></p>
     </footer>
       </section>

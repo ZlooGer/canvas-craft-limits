@@ -1,4 +1,8 @@
 'use strict';
+(async () => {
+  await window.AgentLimitsI18n.ready;
+  const { t, dateFormatter } = window.AgentLimitsI18n;
+  window.AgentLimitsI18n.translateDOM();
 const host = window.CanvasTTYPlugin;
 async function migrateLegacy() {
   const marker = 'hermes-legacy-imported';
@@ -13,27 +17,37 @@ async function migrateLegacy() {
   await host.storage.set(marker, true);
 }
 const migration = migrateLegacy().catch(() => false);
+const loginMessages = {
+  browserOpened: t("Страница входа открыта. Завершите вход в браузере, затем нажмите «Обновить»."),
+  completed: t("Вход завершён. Обновляем список аккаунтов."),
+  pending: t("Открытие браузера пока не подтверждено. Если страница входа появилась, завершите вход и нажмите «Обновить»."),
+  missing: t("Hermes не найден. Проверьте установку в %LOCALAPPDATA%\\hermes\\bin."),
+  browserUnavailable: t("Hermes не смог открыть браузер. Проверьте браузер по умолчанию в Windows."),
+  failed: t("Hermes завершил команду входа с ошибкой. Повторите попытку."),
+};
 function createPanel(panel, craft) {
-const field = name => panel.querySelector(`[data-field="${name}"]`);
+const commands = panel.querySelector('.panel-actions');
+document.querySelector('#panel-commands').append(commands);
+const field = name => panel.querySelector(`[data-field="${name}"]`) ?? commands.querySelector(`[data-field="${name}"]`);
 const refresh = field('refresh'), accounts = field('accounts'), status = field('status');
 const updated = field('updated'), model = field('model'), action = field('action');
 const rpc = (method, params) => host.service.request(craft ? 'craft-usage' : 'hermes-usage', method, params);
 const visible = () => !panel.hidden && !document.hidden;
-const dateFormat = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'short', timeStyle: 'medium' });
-const resetFormat = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'short', timeStyle: 'short' });
+const dateFormat = dateFormatter({ dateStyle: 'short', timeStyle: 'medium' });
+const resetFormat = dateFormatter({ dateStyle: 'short', timeStyle: 'short' });
 const statusText = {
-  empty: 'Нет данных. Нажмите «Обновить».',
-  loading: 'Получаем данные из Hermes…',
-  accountsOnly: 'Аккаунты и порядок загружены. Лимиты по аккаунтам недоступны в этой версии Hermes.',
-  noAccounts: 'В профиле Hermes нет авторизованных аккаунтов OpenAI Codex.',
-  ok: 'Остаток по двум окнам лимита.',
-  partial: 'Нет данных для некоторых лимитов.',
-  stale: 'Показаны последние данные. Запрашиваем свежие, когда плитка видна.',
-  failed: 'Обновление не удалось. При наличии показаны последние данные.',
-  timeout: 'Hermes не ответил вовремя. При наличии показаны последние данные.',
-  missing: 'Нет данных: не найден Hermes в %LOCALAPPDATA%\\hermes\\bin.',
+  empty: t("Нет данных. Нажмите «Обновить»."),
+  loading: t("Получаем данные из Hermes…"),
+  accountsOnly: t("Аккаунты и порядок загружены. Лимиты по аккаунтам недоступны в этой версии Hermes."),
+  noAccounts: t("В профиле Hermes нет авторизованных аккаунтов OpenAI Codex."),
+  ok: t("Остаток по двум окнам лимита."),
+  partial: t("Нет данных для некоторых лимитов."),
+  stale: t("Показаны последние данные. Запрашиваем свежие, когда плитка видна."),
+  failed: t("Обновление не удалось. При наличии показаны последние данные."),
+  timeout: t("Hermes не ответил вовремя. При наличии показаны последние данные."),
+  missing: t("Нет данных: не найден Hermes в %LOCALAPPDATA%\\hermes\\bin."),
 };
-const states = { SIGNED_OUT: 'нужен вход', READY: 'доступен', UNKNOWN: 'лимиты не подтверждены', PARKED: 'на паузе', BENCHED: 'в резерве', LIMITED: 'ограничен', DEAD: 'недоступен' };
+const states = { SIGNED_OUT: t("нужен вход"), READY: t("доступен"), UNKNOWN: t("лимиты не подтверждены"), PARKED: t("на паузе"), BENCHED: t("в резерве"), LIMITED: t("ограничен"), DEAD: t("недоступен") };
 let last = { accounts: [], lastSuccess: null };
 let timer;
 let busy = false;
@@ -48,7 +62,7 @@ const legacyAliasKey = 'account-display-names';
 const defaultNameKey = 'account-display-numbers-by-id';
 const billingKey = 'account-subscription-end-dates';
 const billing = new Map();
-const billingFormat = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'short', timeZone: 'UTC' });
+const billingFormat = dateFormatter({ dateStyle: 'short', timeZone: 'UTC' });
 let confirmingReset = null;
 let applyingReset = false;
 
@@ -83,19 +97,19 @@ function metric(label, used, period, resetAt) {
   ring.append(svg, element('strong', valid ? `${remaining}%` : '—'));
   block.append(element('dt', label), ring);
   if (Number.isFinite(resetAt)) {
-    const resetTime = element('dd', `Сброс ${resetFormat.format(resetAt)}`);
+    const resetTime = element('dd', t("Сброс {0}", [resetFormat.format(resetAt)]));
     resetTime.className = 'metric-reset';
     block.append(resetTime);
   }
   return block;
 }
 function displayName(row) {
-  if (craft) return row.name || row.email || `Аккаунт ${row.number}`;
-  return aliases.get(row.id) ?? row.email ?? `Аккаунт ${defaultNames.get(row.id) ?? '—'}`;
+  if (craft) return row.name || row.email || t("Аккаунт {0}", [row.number]);
+  return aliases.get(row.id) ?? row.email ?? t("Аккаунт {0}", [defaultNames.get(row.id) ?? '—']);
 }
 function saveNames(key, values) {
   void host.storage.set(key, [...values]).catch(() => {
-    action.textContent = 'Название изменено в этом сеансе. Сохранение недоступно.';
+    action.textContent = t("Название изменено в этом сеансе. Сохранение недоступно.");
   });
 }
 function prepareNames(snapshot) {
@@ -133,21 +147,21 @@ function billingRow(row, credits) {
   wrap.className = 'billing';
   const value = billing.get(row.label);
   const remaining = daysLeft(value);
-  const hint = remaining === null ? 'Подписка' :
-    remaining < 0 ? 'Указанная дата прошла' : remaining === 0 ? 'Окончание сегодня' : `До окончания: ${remaining} дн.`;
+  const hint = remaining === null ? t("Подписка") :
+    remaining < 0 ? t("Указанная дата прошла") : remaining === 0 ? t("Окончание сегодня") : t("До окончания: {0} дн.", [remaining]);
   wrap.append(element('span', hint));
   if (remaining !== null && remaining >= 0 && remaining <= 5 && credits?.count > 0) {
     const warning = element('span', '!');
     warning.className = 'billing-alert';
-    warning.title = 'Подписка скоро заканчивается, доступны сохранённые сбросы';
+    warning.title = t("Подписка скоро заканчивается, доступны сохранённые сбросы");
     warning.setAttribute('aria-label', warning.title);
     wrap.append(warning);
   }
   const input = element('input');
   input.type = 'date';
   input.value = value ?? '';
-  input.setAttribute('aria-label', 'Дата окончания подписки');
-  input.title = value ? billingFormat.format(calendarDay(value)) : 'Укажите дату окончания подписки';
+  input.setAttribute('aria-label', t("Дата окончания подписки"));
+  input.title = value ? billingFormat.format(calendarDay(value)) : t("Укажите дату окончания подписки");
   input.addEventListener('focus', () => { editingLabel = row.label; });
   let changed = false;
   input.addEventListener('change', () => {
@@ -157,7 +171,7 @@ function billingRow(row, credits) {
     else billing.delete(row.label);
     changed = true;
     void host.storage.set(billingKey, [...billing]).catch(() => {
-      action.textContent = 'Дата изменена в этом сеансе. Сохранение недоступно.';
+      action.textContent = t("Дата изменена в этом сеансе. Сохранение недоступно.");
     });
   });
   input.addEventListener('blur', () => {
@@ -176,7 +190,7 @@ function rename(row, header, title) {
   input.value = displayName(row);
   const original = input.value;
   input.maxLength = 60;
-  input.setAttribute('aria-label', 'Название аккаунта');
+  input.setAttribute('aria-label', t("Название аккаунта"));
   header.replaceChild(input, title);
   input.focus();
   input.select();
@@ -212,7 +226,7 @@ function rename(row, header, title) {
 function draw(snapshot) {
   if (editingLabel !== null) return;
   model.hidden = !snapshot.model;
-  model.textContent = snapshot.model ? `Модель по умолчанию · ${snapshot.model}` : '';
+  model.textContent = snapshot.model ? t("Модель по умолчанию · {0}", [snapshot.model]) : '';
   if (!craft) prepareNames(snapshot);
   const ordered = [...snapshot.accounts].sort((a, b) => (a.position ?? Infinity) - (b.position ?? Infinity));
   accounts.replaceChildren(...ordered.map(row => {
@@ -222,7 +236,7 @@ function draw(snapshot) {
     header.className = 'account-header';
     const title = element('h2', displayName(row));
     title.tabIndex = 0;
-    title.title = 'Двойной щелчок или F2 — переименовать';
+    title.title = t("Двойной щелчок или F2 — переименовать");
     title.addEventListener('dblclick', () => rename(row, header, title));
     title.addEventListener('keydown', event => {
       if (event.key === 'F2' || event.key === 'Enter') {
@@ -230,15 +244,15 @@ function draw(snapshot) {
         rename(row, header, title);
       }
     });
-    title.setAttribute('aria-label', `${displayName(row)}. Двойной щелчок или F2 для переименования.`);
+    title.setAttribute('aria-label', t("{0}. Двойной щелчок или F2 для переименования.", [displayName(row)]));
     const movable = Number.isInteger(row.position) && (craft || !['PARKED', 'DEAD'].includes(row.status));
     if (movable && (craft || (snapshot.orderKnown && !snapshot.orderPending)) && !changingPriority) {
       const grip = element('button', '⠿');
       grip.type = 'button';
       grip.className = 'reorder';
       grip.draggable = true;
-      grip.title = 'Перетащите на нужную карточку или нажмите Alt и стрелку';
-      grip.setAttribute('aria-label', 'Изменить позицию ' + displayName(row));
+      grip.title = t("Перетащите на нужную карточку или нажмите Alt и стрелку");
+      grip.setAttribute('aria-label', t("Изменить позицию ") + displayName(row));
       grip.addEventListener('dragstart', event => {
         dragging = row.id;
         event.dataTransfer.setData('text/plain', 'account');
@@ -275,7 +289,7 @@ function draw(snapshot) {
     const pencil = element('button', '✎');
     pencil.type = 'button';
     pencil.className = 'name-action';
-    pencil.title = 'Переименовать аккаунт';
+    pencil.title = t("Переименовать аккаунт");
     pencil.setAttribute('aria-label', pencil.title);
     pencil.addEventListener('mousedown', event => { if (editingLabel !== null) event.preventDefault(); });
     pencil.addEventListener('click', () => rename(row, header, title));
@@ -284,7 +298,7 @@ function draw(snapshot) {
       const resetName = element('button', '↶');
       resetName.type = 'button';
       resetName.className = 'name-action';
-      resetName.title = 'Вернуть название по умолчанию';
+      resetName.title = t("Вернуть название по умолчанию");
       resetName.setAttribute('aria-label', resetName.title);
       resetName.addEventListener('mousedown', event => { if (editingLabel !== null) event.preventDefault(); });
       resetName.addEventListener('click', () => {
@@ -300,11 +314,11 @@ function draw(snapshot) {
     if (Number.isInteger(row.position)) {
       const badge = element('span', `№ ${row.position}`);
       badge.className = 'position';
-      badge.title = craft ? 'Позиция в очереди CraftAnything' : 'Позиция в очереди Hermes';
+      badge.title = craft ? t("Позиция в очереди CraftAnything") : t("Позиция в очереди Hermes");
       header.append(badge);
     }
     const list = element('dl');
-    list.append(metric('5 часов', row.fiveHour, 'short', row.fiveHourReset), metric('Неделя', row.weekly, 'week', row.weeklyReset));
+    list.append(metric(t("5 часов"), row.fiveHour, 'short', row.fiveHourReset), metric(t("Неделя"), row.weekly, 'week', row.weeklyReset));
     card.append(header);
     const email = element('small', row.email ?? '');
     email.className = 'account-email';
@@ -319,37 +333,37 @@ function draw(snapshot) {
     if (craft) {
       const controls = element('div');
       controls.className = 'panel-actions';
-      const select = button(row.active ? 'Выбран' : 'Выбрать', () => mutate('profile.select', { accountId: row.id }));
+      const select = button(row.active ? t("Выбран") : t("Выбрать"), () => mutate('profile.select', { accountId: row.id }));
       select.disabled = row.active || !['READY','UNKNOWN'].includes(row.status);
-      controls.append(select, button('Войти', () => mutate('profile.login', { accountId: row.id })));
+      controls.append(select, button(t("Войти"), () => mutate('profile.login', { accountId: row.id })));
       if (row.active && row.status === 'LIMITED') {
         const next = ordered.find(p => !p.active && p.status === 'READY');
-        controls.append(element('p', next ? `Следующий доступный: ${displayName(next)}. Выберите его вручную или дождитесь сброса.` : 'Дождитесь сброса лимита.'));
+        controls.append(element('p', next ? t("Следующий доступный: {0}. Выберите его вручную или дождитесь сброса.", [displayName(next)]) : t("Дождитесь сброса лимита.")));
       }
       card.append(controls);
       return card;
     }
     if (row.reset) {
-      const reset = element('p', `Сброс по Hermes · ${row.reset}`);
+      const reset = element('p', t("Сброс по Hermes · {0}", [row.reset]));
       reset.className = 'reset';
-      reset.title = 'Hermes отдаёт одно время сброса на аккаунт, для окна с максимальным расходом.';
+      reset.title = t("Hermes отдаёт одно время сброса на аккаунт, для окна с максимальным расходом.");
       card.append(reset);
     }
     const credits = snapshot.credits && row.label === (snapshot.credits.label ?? snapshot.credits.email)
       ? snapshot.credits : null;
     if (credits) {
       const deadlines = credits.dates.map(date => dateFormat.format(date)).join(', ');
-      const info = element('p', `Доступно сбросов: ${credits.count}${deadlines ? ` · до ${deadlines}` : ''}`);
+      const info = element('p', t("Доступно сбросов: {0}{1}", [credits.count, deadlines ? t(" · до {0}", [deadlines]) : '']));
       info.className = 'credits';
       card.append(info);
     } else {
-      const info = element('p', snapshot.creditsPending ? 'Проверяем сохранённые сбросы…' : 'Сохранённые сбросы: нет данных');
+      const info = element('p', snapshot.creditsPending ? t("Проверяем сохранённые сбросы…") : t("Сохранённые сбросы: нет данных"));
       info.className = 'credits';
       card.append(info);
     }
     card.append(billingRow(row, credits));
     if (credits && snapshot.canRedeemReset) {
-      const reset = element('button', applyingReset ? 'Проверяем…' : confirmingReset === row.label ? 'Подтвердить расход 1 сброса' : 'Применить сброс');
+      const reset = element('button', applyingReset ? t("Проверяем…") : confirmingReset === row.label ? t("Подтвердить расход 1 сброса") : t("Применить сброс"));
       reset.type = 'button';
       reset.className = 'redeem';
       reset.disabled = applyingReset;
@@ -357,24 +371,24 @@ function draw(snapshot) {
         if (confirmingReset === row.label) void redeemReset(row.label);
         else {
           confirmingReset = row.label;
-          action.textContent = `Будет использован один сохранённый сброс для ${displayName(row)}.`;
+          action.textContent = t("Будет использован один сохранённый сброс для {0}.", [displayName(row)]);
           draw(last);
         }
       });
       card.append(reset);
       if (confirmingReset === row.label && !applyingReset) {
-        const cancel = element('button', 'Отмена');
+        const cancel = element('button', t("Отмена"));
         cancel.type = 'button';
         cancel.addEventListener('click', () => { confirmingReset = null; action.textContent = ''; draw(last); });
         card.append(cancel);
       }
     }
     const canMove = row.status !== 'PARKED' && row.status !== 'DEAD' && Number.isInteger(row.position) && row.position > 1;
-    const prefer = element('button', row.position === 1 ? 'Первый в очереди' : canMove ? '↑ Использовать первым' : 'Порядок недоступен');
+    const prefer = element('button', row.position === 1 ? t("Первый в очереди") : canMove ? t("↑ Использовать первым") : t("Порядок недоступен"));
     prefer.type = 'button';
     prefer.className = 'prefer';
     prefer.disabled = !canMove || !snapshot.orderKnown || snapshot.orderPending || changingPriority;
-    prefer.title = 'Для новых сессий с порядком fill_first. Автобалансировка Hermes может изменить порядок.';
+    prefer.title = t("Для новых сессий с порядком fill_first. Автобалансировка Hermes может изменить порядок.");
     prefer.addEventListener('click', () => void setPriority(row, prefer));
     card.append(prefer);
     return card;
@@ -388,17 +402,17 @@ async function redeemReset(label) {
   applyingReset = true;
   draw(last);
   const messages = {
-    reset: 'Сброс применён. Обновляем статистику.',
-    nothingToReset: 'Codex сообщает, что сейчас сброс не требуется.',
-    noCredit: 'Сохранённый сброс больше недоступен.',
-    alreadyRedeemed: 'Этот сброс уже использован.',
-    targetChanged: 'Аккаунт или доступный сброс изменился. Повторно проверьте данные.',
+    reset: t("Сброс применён. Обновляем статистику."),
+    nothingToReset: t("Codex сообщает, что сейчас сброс не требуется."),
+    noCredit: t("Сохранённый сброс больше недоступен."),
+    alreadyRedeemed: t("Этот сброс уже использован."),
+    targetChanged: t("Аккаунт или доступный сброс изменился. Повторно проверьте данные."),
   };
   try {
     const result = await rpc('reset.redeem', { label });
-    action.textContent = messages[result.outcome] ?? 'Результат не подтверждён. Сначала проверьте статистику.';
+    action.textContent = messages[result.outcome] ?? t("Результат не подтверждён. Сначала проверьте статистику.");
   } catch {
-    action.textContent = 'Результат не подтверждён. Сначала проверьте статистику.';
+    action.textContent = t("Результат не подтверждён. Сначала проверьте статистику.");
   } finally {
     applyingReset = false;
     confirmingReset = null;
@@ -411,11 +425,11 @@ async function setPriority(row, button, targetId = null) {
   button.disabled = true;
   try {
     const result = await rpc('priority.set', { accountId: row.id, targetId });
-    action.textContent = craft && result.ok ? `Позиция № ${result.position}.` : result.ok
-      ? `${displayName(row)} теперь № ${result.position}. Автобалансировка Hermes может изменить порядок.`
-      : 'Сервис не подтвердил новую позицию. Показан актуальный порядок.';
+    action.textContent = craft && result.ok ? t("Позиция № {0}.", [result.position]) : result.ok
+      ? t("{0} теперь № {1}. Автобалансировка Hermes может изменить порядок.", [displayName(row), result.position])
+      : t("Сервис не подтвердил новую позицию. Показан актуальный порядок.");
   } catch {
-    action.textContent = 'Приоритет не удалось изменить. Обновите данные и повторите.';
+    action.textContent = t("Приоритет не удалось изменить. Обновите данные и повторите.");
   } finally {
     changingPriority = false;
     button.disabled = false;
@@ -441,8 +455,8 @@ async function sync(method, initial = false) {
     const waiting = last.status === 'loading' || last.creditsPending || last.orderPending || last.identitiesPending;
     const failed = !['ok', 'accountsOnly', 'noAccounts', 'partial'].includes(last.status);
     const cooled = method === 'usage.refresh' && last.retryAfterMs > 0 && !waiting && failed;
-    const craftText = { loading: 'Проверяем Codex…', noAccounts: 'Добавьте аккаунт и войдите через Codex.', ok: 'Лимиты Codex по профилям.', empty: 'Нажмите «Обновить».' };
-    message(`${(craft ? craftText[last.status] : statusText[last.status]) ?? statusText.failed}${cooled ? ` Повтор через ${Math.ceil(last.retryAfterMs / 1000)} с.` : ''}`,
+    const craftText = { loading: t("Проверяем Codex…"), noAccounts: t("Добавьте аккаунт и войдите через Codex."), ok: t("Лимиты Codex по профилям."), empty: t("Нажмите «Обновить».") };
+    message(`${(craft ? craftText[last.status] : statusText[last.status]) ?? statusText.failed}${cooled ? t(" Повтор через {0} с.", [Math.ceil(last.retryAfterMs / 1000)]) : ''}`,
       failed && !waiting);
     if (visible()) {
       if (waiting) timer = setTimeout(() => void sync('usage.get'), 750);
@@ -451,9 +465,9 @@ async function sync(method, initial = false) {
   } catch (error) {
     if (visible()) timer = setTimeout(() => void sync('usage.get', true), 300_000);
     const blocked = /native code is turned off|нативный код этого плагина выключен/i.test(String(error?.message ?? error));
-    const serviceTitle = craft ? 'Лимиты агентов Craft' : 'Лимиты Hermes';
-    message(blocked ? `CanvasTTY не разрешил сервис «${serviceTitle}». Откройте Настройки → Агенты → Нативный код расширений.`
-      : 'Сервис недоступен. При наличии показаны последние данные.', true);
+    const serviceTitle = craft ? t("Лимиты агентов Craft") : t("Лимиты Hermes");
+    message(blocked ? t("CanvasTTY не разрешил сервис «{0}». Откройте Настройки → Агенты → Нативный код расширений.", [serviceTitle])
+      : t("Сервис недоступен. При наличии показаны последние данные."), true);
   } finally {
     busy = false;
     refresh.disabled = false;
@@ -503,29 +517,21 @@ function button(text, fn) {
 }
 async function mutate(method, params) {
   const login = method === 'profile.login';
-  if (login) action.textContent = 'Запрашиваем запуск входа…';
+  if (login) action.textContent = t("Запрашиваем запуск входа…");
   try {
     const result = await rpc(method, params);
     if (login) {
-      const messages = {
-        browserOpened: 'Страница входа открыта. Завершите вход в браузере, затем нажмите «Обновить».',
-        completed: 'Вход завершён. Обновляем список аккаунтов.',
-        pending: 'Открытие браузера пока не подтверждено. Если страница входа появилась, завершите вход и нажмите «Обновить».',
-        missing: 'Hermes не найден. Проверьте установку в %LOCALAPPDATA%\\hermes\\bin.',
-        browserUnavailable: 'Hermes не смог открыть браузер. Проверьте браузер по умолчанию в Windows.',
-        failed: 'Hermes завершил команду входа с ошибкой. Повторите попытку.',
-      };
-      action.textContent = Object.hasOwn(messages, result?.state) ? messages[result.state] : messages.pending;
+      action.textContent = Object.hasOwn(loginMessages, result?.state) ? loginMessages[result.state] : loginMessages.pending;
     } else {
-      action.textContent = method === 'profile.select' ? 'Профиль выбран для новых запусков Craft.' : method === 'craft.launch' ? 'Craft запущен.' : '';
+      action.textContent = method === 'profile.select' ? t("Профиль выбран для новых запусков Craft.") : method === 'craft.launch' ? t("Craft запущен.") : '';
     }
   } catch (error) {
     const blocked = /native code is turned off|нативный код этого плагина выключен/i.test(String(error?.message ?? error));
-    action.textContent = login && blocked ? 'Вход не запущен: в CanvasTTY откройте Настройки → Агенты → Нативный код расширений и проверьте разрешение для «Лимитов агентов».' : login ? 'Запуск входа не подтверждён. Открытие браузера не проверено.' : method === 'craft.launch' ? 'Не удалось запустить Craft. Проверьте выбранный профиль и закройте уже открытый Craft.' : 'Не удалось выполнить действие. Проверьте разрешение нативного сервиса.';
+    action.textContent = login && blocked ? t("Вход не запущен: в CanvasTTY откройте Настройки → Агенты → Нативный код расширений и проверьте разрешение для «Лимитов агентов».") : login ? t("Запуск входа не подтверждён. Открытие браузера не проверено.") : method === 'craft.launch' ? t("Не удалось запустить Craft. Проверьте выбранный профиль и закройте уже открытый Craft.") : t("Не удалось выполнить действие. Проверьте разрешение нативного сервиса.");
   }
   await sync('usage.get');
 }
-field('add').textContent = craft ? 'Добавить аккаунт' : 'Войти / добавить аккаунт';
+field('add').textContent = craft ? t("Добавить аккаунт") : t("Войти / добавить аккаунт");
 field('add').onclick = event => {
   const target = event.currentTarget;
   target.disabled = true;
@@ -536,6 +542,7 @@ field('launch').onclick = () => void mutate('craft.launch', null);
 let ready;
 return active => {
   panel.hidden = !active;
+  commands.hidden = !active;
   clearTimeout(timer);
   if (!active) return;
   if (!ready) ready = craft ? sync('usage.get', true) : start();
@@ -545,6 +552,8 @@ return active => {
 const tabs = [...document.querySelectorAll('[data-tab]')];
 function createCraftMonitor(container) {
   const monitor = document.querySelector('#craft-monitor').content.firstElementChild.cloneNode(true);
+  const commands = monitor.querySelector('.panel-actions');
+  document.querySelector('#panel-commands').append(commands);
   const fallback = document.querySelector('#panel-template').content.firstElementChild.cloneNode(true);
   container.append(monitor, fallback);
   const activateFallback = createPanel(fallback, true);
@@ -556,27 +565,41 @@ function createCraftMonitor(container) {
   async function refresh() {
     if (pending) return;
     pending = true;
-    state.textContent = 'Читаем настройки CraftAnything…';
-    agent.textContent = 'Не подтверждён';
+    state.textContent = t("Читаем настройки CraftAnything…");
+    agent.textContent = t("Не подтверждён");
     try {
       const {status} = await host.service.request('craft-usage', 'integration.status');
-      state.textContent = ({ configured: 'Бэкенд включён в настройках CraftAnything. Активная сессия не проверяется.',
-        ambiguous: 'Включено несколько бэкендов Hermes. Активный не определён.',
-        'not-configured': 'Включённый бэкенд Hermes не найден.' })[status] ?? 'Не удалось прочитать список бэкендов CraftAnything.';
-      if (status === 'configured') agent.textContent = 'Hermes Agent (настроенный бэкенд)';
+      state.textContent = ({ configured: t("Бэкенд включён в настройках CraftAnything. Активная сессия не проверяется."),
+        ambiguous: t("Включено несколько бэкендов Hermes. Активный не определён."),
+        'not-configured': t("Включённый бэкенд Hermes не найден.") })[status] ?? t("Не удалось прочитать список бэкендов CraftAnything.");
+      if (status === 'configured') agent.textContent = t("Hermes Agent (настроенный бэкенд)");
     } catch {
-      state.textContent = 'Сервис Craft недоступен. Проверьте «Настройки → Агенты → Нативный код расширений».';
+      state.textContent = t("Сервис Craft недоступен. Проверьте «Настройки → Агенты → Нативный код расширений».");
     } finally { pending = false; }
   }
-  monitor.querySelector('[data-integration-refresh]').onclick = () => void refresh();
+  commands.querySelector('[data-integration-refresh]').onclick = () => void refresh();
+  const login = commands.querySelector('[data-integration-login]');
+  login.title = t("Вход в пул аккаунтов Hermes");
+  login.onclick = async () => {
+    login.disabled = true;
+    state.textContent = t("Запрашиваем запуск входа в Hermes…");
+    try {
+      const result = await host.service.request('hermes-usage', 'profile.login', null);
+      state.textContent = Object.hasOwn(loginMessages, result?.state) ? loginMessages[result.state] : loginMessages.pending;
+    } catch {
+      state.textContent = t("Вход не запущен. Проверьте разрешение сервиса «Лимиты Hermes» в настройках CanvasTTY.");
+    } finally { login.disabled = false; }
+  };
   toggle.onclick = () => {
     direct = !direct;
     toggle.setAttribute('aria-expanded', String(direct));
+    commands.hidden = !active || direct;
     activateFallback(active && direct);
   };
   return visible => {
     active = visible;
     container.hidden = !visible;
+    commands.hidden = !visible || direct;
     activateFallback(visible && direct);
     if (visible) void refresh();
   };
@@ -602,52 +625,4 @@ function show(index) {
 tabs.forEach((tab, i) => tab.addEventListener('click', () => show(i)));
 show(0);
 
-const pin = document.querySelector('#pin');
-function applyPin() {
-  document.documentElement.toggleAttribute('data-movable', !pin.checked && !document.querySelector('#pin-control').hidden);
-  window.parent.postMessage({source: 'canvastty-plugin', type: 'position-pin', pinned: pin.checked}, '*');
-}
-window.addEventListener('message', event => {
-  if (event.source !== window.parent || event.data?.source !== 'canvastty-host' || event.data.type !== 'limits-pin-supported') return;
-  document.querySelector('#pin-control').hidden = false;
-  applyPin();
-});
-migration.then(() => host.storage.get('positionPinned')).then(value => {
-  pin.checked = value === true;
-  applyPin();
-}).catch(() => {}).finally(() => { pin.disabled = false; });
-pin.addEventListener('change', async () => {
-  pin.disabled = true;
-  try { await host.storage.set('positionPinned', pin.checked); }
-  catch {
-    pin.checked = !pin.checked;
-    action.textContent = 'Не удалось сохранить фиксацию.';
-  } finally {
-    applyPin();
-    pin.disabled = false;
-  }
-});
-
-const moveHandle = document.querySelector('#move-handle');
-let movePointer = null;
-function sendMove(phase, event) {
-  window.parent.postMessage({source: 'canvastty-plugin', type: 'mascot-drag', phase,
-    x: event.screenX, y: event.screenY, pointerId: event.pointerId}, '*');
-}
-moveHandle.addEventListener('pointerdown', event => {
-  if (pin.checked || document.querySelector('#pin-control').hidden || event.button !== 0 || movePointer !== null) return;
-  event.preventDefault();
-  movePointer = event.pointerId;
-  moveHandle.setPointerCapture(event.pointerId);
-  sendMove('start', event);
-});
-moveHandle.addEventListener('pointermove', event => {
-  if (event.pointerId === movePointer) sendMove('move', event);
-});
-for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
-  moveHandle.addEventListener(type, event => {
-    if (movePointer !== event.pointerId) return;
-    movePointer = null;
-    sendMove('end', event);
-  });
-}
+})();
