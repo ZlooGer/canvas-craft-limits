@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { createGroups } from './groups.mjs';
 import { randomUUID } from 'node:crypto';
 import { realpathSync } from 'node:fs';
 import { readFile, readdir, stat } from 'node:fs/promises';
@@ -105,6 +106,7 @@ async function configuredModel() {
 export function createFeed(read, now = Date.now, readModel = async () => null) {
   let accounts = [], status = 'empty', lastSuccess = null, checkedAt = null, running = false;
   let model = null;
+  let failure = null;
   function get() {
     const age = checkedAt === null ? MAX_AGE : Math.max(0, now() - checkedAt);
     const stale = age >= MAX_AGE && (status === 'ok' || status === 'partial');
@@ -112,7 +114,9 @@ export function createFeed(read, now = Date.now, readModel = async () => null) {
       status: running ? 'loading' : stale ? 'stale' : status,
       accounts,
       model,
+      error: failure,
       lastSuccess,
+      checkedAt,
       freshForMs: !stale && !running && (status === 'ok' || status === 'partial') ? MAX_AGE - age : 0,
       retryAfterMs: checkedAt === null ? 0 : Math.max(0, MIN_INTERVAL - age),
     };
@@ -122,10 +126,21 @@ export function createFeed(read, now = Date.now, readModel = async () => null) {
       const [output, defaultModel] = await Promise.all([read(), readModel()]);
       model = defaultModel;
       accounts = Array.isArray(output) ? output : parseUsage(output);
+      failure = null;
       status = accounts.every(row => row.fiveHour !== null && row.weekly !== null) ? 'ok' : 'partial';
       if (status === 'ok') lastSuccess = now();
     } catch (error) {
       status = error instanceof UsageError ? error.status : 'failed';
+      const causes = {
+        'Invalid account name': ['invalid-account-name', 'Повторяющиеся или некорректные имена аккаунтов в ответе Hermes.'],
+        'Unrecognized usage header': ['invalid-response', 'Формат ответа Hermes не распознан.'],
+        'No recognizable account rows': ['invalid-response', 'Hermes не вернул распознаваемые строки аккаунтов.'],
+        timeout: ['timeout', 'Hermes не ответил вовремя.'],
+        missing: ['missing', 'Исполняемый файл Hermes не найден.'],
+        unsupported: ['unsupported', 'Эта версия Hermes не поддерживает получение лимитов.'],
+      };
+      const [code, message] = causes[error?.message] ?? ['failed', 'Получение лимитов Hermes завершилось ошибкой. Проверьте соединение и состояние авторизации.'];
+      failure = { code, message, at: now() };
     } finally {
       checkedAt = now();
       running = false;
@@ -218,6 +233,7 @@ function createHermesReader() {
     order: (timeout = 22_000) => run(['auth', 'list', 'openai-codex'], timeout).then(parseOrder),
     identities: byId => run(['account', 'openai-codex', 'check'], 22_000, { allowWarnings: true }).then(output => parseIdentities(output, byId)),
     prefer: (id, position) => run(['auth', 'priority', 'openai-codex', id, String(position - 1)], 7_000),
+    remove: id => run(['account', 'openai-codex', 'remove', id, '--yes'], 6_000),
     stop: () => { for (const stop of active) stop(); },
   };
 }
@@ -406,6 +422,7 @@ function serve() {
   const feed = createFeed(cli.read, Date.now, configuredModel);
   const input = createInterface({ input: process.stdin });
   let initialized = false;
+  let groups = null;
   let closed = false;
   let credits = null;
   let resetTarget = null;
@@ -454,12 +471,24 @@ function serve() {
     if (request?.jsonrpc !== '2.0') return;
     if (request.method === 'canvastty.initialize' && request.id === undefined) {
       initialized = request.params?.apiVersion === 2 && request.params?.serviceId === 'hermes-usage';
+      if (initialized && typeof request.params.dataDir === 'string' && isAbsolute(request.params.dataDir)) {
+        groups = createGroups(join(request.params.dataDir, 'hermes-groups.json'), async () => {
+          if (!orderKnown || orderPending) throw new Error('Account inventory unavailable');
+          return [...order.keys()];
+        });
+      }
       return;
     }
     if (request.method === 'canvastty.shutdown' && request.id === undefined) return close();
     if (!Number.isSafeInteger(request.id)) return;
     const { id, method, params } = request;
     if (!initialized) return send({ id, error: { code: -32000, message: 'Service not initialized' } });
+    if (typeof method === 'string' && method.startsWith('group.')) {
+      if (!groups) return send({ id, error: { code: -32000, message: 'Account groups unavailable' } });
+      void groups.dispatch(method, params).then(result => send({ id, result }),
+        () => send({ id, error: { code: -32000, message: 'Account group operation failed' } }));
+      return;
+    }
     if (method === 'settings.legacy' && params == null) {
       const keys = ['account-display-names-by-id', 'account-display-names',
         'account-display-numbers-by-id', 'account-subscription-end-dates', 'positionPinned'];
@@ -517,7 +546,7 @@ function serve() {
     }
     if (method === 'reset.redeem') {
       const label = params?.label;
-      if (resetRunning || creditsPending || !resetTarget || !resetLabel || label !== resetLabel ||
+      if (resetRunning || priorityRunning || creditsPending || !resetTarget || !resetLabel || label !== resetLabel ||
           !feed.get().accounts.some(row => row.label === label)) {
         return send({ id, error: { code: -32602, message: 'Reset unavailable' } });
       }
@@ -534,6 +563,26 @@ function serve() {
         },
         () => send({ id, result: { outcome: 'unconfirmed' } }),
       ).finally(() => { resetRunning = false; });
+      return;
+    }
+    if (method === 'profile.remove') {
+      const accountId = params?.accountId;
+      if (params?.confirmed !== true || typeof accountId !== 'string' || !/^[a-f0-9]{6,64}$/i.test(accountId) || priorityRunning || orderPending || resetRunning) {
+        return send({ id, error: { code: -32602, message: 'Confirmed account ID required' } });
+      }
+      priorityRunning = true;
+      void (async () => {
+        const before = await cli.order(3_000);
+        if (!before.has(accountId)) throw new Error('Unknown account');
+        await cli.remove(accountId);
+        order = await cli.order(3_000);
+        orderKnown = true;
+        if (order.has(accountId) || [...before.keys()].some(key => key !== accountId && !order.has(key))) throw new Error('Removal not confirmed');
+        emails.delete(accountId);
+        feed.refresh(true);
+        return { ok: true };
+      })().then(result => send({ id, result }), () => send({ id, error: { code: -32000, message: 'Account removal not confirmed; refresh before retrying' } }))
+        .finally(() => { priorityRunning = false; });
       return;
     }
     if (method === 'priority.set') {

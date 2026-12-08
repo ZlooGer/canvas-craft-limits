@@ -1,0 +1,332 @@
+'use strict';
+window.AgentLimitsGroups = function ({ panel, commands, rpc, t, accounts, changed, redraw, report }) {
+  const box = document.createElement('details');
+  box.className = 'account-groups';
+  const summary = document.createElement('summary'); summary.textContent = t('Группы аккаунтов');
+  const body = document.createElement('div'); box.append(summary, body); panel.prepend(box);
+  let state = null, busy = false, rendered = '', signature = '', pendingRefresh = false, draftName = '', editingGroupId = null;
+  const memberDrafts = new Map(), metadataDrafts = new Map();
+  const palette = { mint: '#91d3bc', lavender: '#c2b6d7', blue: '#91bdf0', sand: '#d8bd8b', rose: '#d3a2be' };
+  const create = document.createElement('button'); create.type = 'button'; create.disabled = true; create.textContent = t('Создать группу');
+  create.onclick = () => { if (busy) return; editingGroupId = null; panel.prepend(box); draw(); box.open = true; body.querySelector('input[aria-label]').focus(); };
+  if (commands) commands.insertBefore(create, commands.querySelector('[data-field="refresh"]'));
+  const node = (tag, text) => { const e = document.createElement(tag); if (text) e.textContent = text; return e; };
+  async function mutate(method, params) {
+    if (busy) return;
+    busy = true; surface.setAttribute('aria-busy', 'true');
+    for (const control of body.querySelectorAll('input,select,button')) control.disabled = true;
+    try {
+      await rpc(method, params);
+      if (method === 'group.add') draftName = '';
+      if (method === 'group.remove' || (method === 'group.update' && params.accountIds !== undefined)) memberDrafts.delete(params.groupId);
+      if (method === 'group.remove' || (method === 'group.update' && params.name !== undefined)) metadataDrafts.delete(params.groupId);
+      await refresh(); await changed();
+    }
+    catch { report(); }
+    finally { busy = false; surface.setAttribute('aria-busy', 'false'); draw(); }
+  }
+  function button(text, fn) { const b = node('button', text); b.type = 'button'; b.onclick = fn; return b; }
+  function draw() {
+    if (!state) return;
+    queueMicrotask(() => { if (busy) for (const control of body.querySelectorAll('input,select,button')) control.disabled = true; });
+    const editing = body.querySelector('input[aria-label]');
+    const focused = editing && document.activeElement === editing;
+    const selection = focused ? [editing.selectionStart, editing.selectionEnd] : null;
+    body.replaceChildren();
+    const select = node('select'); select.className = 'group-route'; select.setAttribute('aria-label', t('Активная группа'));
+    const all = node('option', t('Все аккаунты')); all.value = ''; select.append(all);
+    for (const group of state.groups) { const option = node('option', group.name); option.value = group.id; select.append(option); }
+    select.value = state.selected ?? '';
+    select.onchange = () => { editingGroupId = select.value || null; void mutate('group.select', { groupId: select.value || null }); };
+    body.append(select);
+    const name = node('input'); name.maxLength = 60; name.setAttribute('aria-label', t('Название группы'));
+    name.value = draftName; name.oninput = () => { draftName = name.value; };
+    const creation = node('div'); creation.className = 'group-create';
+    name.placeholder = t('Название группы');
+    creation.append(name, button(t('Создать группу'), () => void mutate('group.add', { name: name.value }))); body.append(creation);
+    if (focused && !busy) { name.focus({ preventScroll: true }); name.setSelectionRange(...selection); }
+    const group = state.groups.find(g => g.id === editingGroupId);
+    if (!group) return;
+    body.append(node('h3', group.name));
+    const metadata = metadataDrafts.get(group.id) ?? { name: group.name, color: group.color || 'mint', orientation: group.orientation || '' };
+    const rename = node('input'); rename.maxLength = 60; rename.value = metadata.name;
+    rename.setAttribute('aria-label', t('Новое название группы'));
+    rename.oninput = () => { metadata.name = rename.value; metadataDrafts.set(group.id, metadata); };
+    const color = node('select'); color.setAttribute('aria-label', t('Цвет группы'));
+    for (const [token, label] of [['mint', 'Мята'], ['lavender', 'Лаванда'], ['blue', 'Голубой'], ['sand', 'Песок'], ['rose', 'Роза']]) {
+      const option = node('option', t(label)); option.value = token; color.append(option);
+    }
+    color.value = metadata.color;
+    color.onchange = () => { metadata.color = color.value; metadataDrafts.set(group.id, metadata); };
+    const orientation = node('select'); orientation.setAttribute('aria-label', t('Направление группы'));
+    for (const [token, label] of [...(!group.orientation ? [['', 'Исходная сетка']] : []), ['horizontal', 'Горизонтально'], ['vertical', 'Вертикально']]) {
+      const option = node('option', t(label)); option.value = token; orientation.append(option);
+    }
+    orientation.value = metadata.orientation;
+    orientation.onchange = () => { metadata.orientation = orientation.value; metadataDrafts.set(group.id, metadata); };
+    body.append(rename, color, orientation, button(t('Сохранить оформление'), () => void mutate('group.update', {
+      groupId: group.id, name: metadata.name, color: metadata.color, ...(metadata.orientation ? { orientation: metadata.orientation } : {})
+    })));
+    const rows = accounts();
+    const list = node('ol');
+    for (const [index, id] of group.accountIds.entries()) {
+      const row = rows.find(a => a.id === id);
+      const item = node('li', row ? row.name || row.email || row.label || id : t('Недоступный аккаунт'));
+      const up = button('↑', () => {
+        const ids = [...group.accountIds]; [ids[index - 1], ids[index]] = [ids[index], ids[index - 1]];
+        void mutate('group.update', { groupId: group.id, accountIds: ids, expectedAccountIds: [...group.accountIds] });
+      });
+      up.disabled = index === 0; up.setAttribute('aria-label', t('Выше в группе')); item.append(up); list.append(item);
+    }
+    body.append(list);
+    const memberDraft = memberDrafts.get(group.id);
+    const expectedAccountIds = memberDraft?.expectedAccountIds ?? [...group.accountIds];
+    const members = node('fieldset'); members.append(node('legend', t('Состав группы')));
+    for (const row of rows) {
+      const label = node('label'), check = node('input'); check.type = 'checkbox'; check.value = row.id;
+      check.checked = (memberDraft?.ids ?? new Set(group.accountIds)).has(row.id);
+      check.onchange = () => memberDrafts.set(group.id, { expectedAccountIds, ids: new Set([...members.querySelectorAll('input:checked')].map(e => e.value)) });
+      label.append(check, document.createTextNode(row.name || row.email || row.label || row.id));
+      members.append(label);
+    }
+    body.append(members, button(t('Сохранить состав'), () => {
+      const chosen = [...members.querySelectorAll('input:checked')].map(e => e.value);
+      const ids = [...expectedAccountIds.filter(id => !rows.some(row => row.id === id) || chosen.includes(id)), ...chosen.filter(id => !expectedAccountIds.includes(id))];
+      void mutate('group.update', { groupId: group.id, accountIds: ids, expectedAccountIds });
+    }));
+    body.append(button(t('Отменить изменения'), () => { memberDrafts.delete(group.id); metadataDrafts.delete(group.id); draw(); box.open = false; }));
+    body.append(button(t('Удалить группу'), () => {
+      const confirm = button(t('Подтвердить удаление группы'), () => void mutate('group.remove', { groupId: group.id, confirmed: true }));
+      const cancel = button(t('Отмена'), draw); body.append(confirm, cancel);
+    }));
+  }
+  async function refresh() {
+    let next;
+    try { next = await rpc('group.get', { board: true }); }
+    catch { next = await rpc('group.get'); } // Inventory may be pending; retain the legacy groups read-only.
+    if (!next || !Array.isArray(next.groups)) throw new Error('Invalid group response');
+    state = next; create.disabled = false;
+    signature = JSON.stringify([next, accounts().map(row => [row.id, row.name, row.email, row.label])]);
+    if (signature !== rendered) pendingRefresh = true;
+    reconcile();
+  }
+  function reconcile() {
+    if (!pendingRefresh || interacting()) return;
+    pendingRefresh = false; rendered = signature;
+    draw(); redraw();
+  }
+  box.addEventListener('focusout', () => { setTimeout(reconcile, 0); });
+  box.addEventListener('toggle', () => { if (box.open) void refresh().catch(report); else reconcile(); });
+  let drag = null;
+  function cancelDrag() {
+    if (!drag) return;
+    const canceled = drag; clearSnap(); drag = null; delete canceled.card.dataset.dragging;
+    if (canceled.grip.hasPointerCapture(canceled.pointerId)) canceled.grip.releasePointerCapture(canceled.pointerId);
+    reconcile(); redraw();
+  }
+  document.addEventListener('keydown', event => { if (event.key === 'Escape') cancelDrag(); });
+  window.addEventListener('blur', cancelDrag);
+  function decorate(card, row, group = null) {
+    card.dataset.accountId = row.id; card.dataset.sourceGroupId = group?.id || '';
+    const grip = button('⠿', () => {}); grip.className = 'group-drag';
+    grip.setAttribute('aria-label', t('Сгруппировать аккаунт {0}', [row.name || row.email || row.id]));
+    grip.title = t('Перетащите к краю карточки; для клавиатуры используйте состав группы');
+    let suppressClick = false;
+    card.addEventListener('click', event => { if (suppressClick) { suppressClick = false; event.preventDefault(); event.stopImmediatePropagation(); } }, true);
+    card.onpointerdown = event => {
+      if (busy || drag || event.button !== 0 || !state || event.target.closest('input,textarea,select,[contenteditable="true"],.remove-confirmation')) return;
+      measureBoard();
+      const handle = grip.contains(event.target) ? grip : card;
+      if (handle === grip) { event.preventDefault(); grip.focus({ preventScroll: true }); grip.setPointerCapture(event.pointerId); }
+      drag = { accountId: row.id, sourceGroupId: group?.id || null, instance: card.dataset.instance,
+        pointerId: event.pointerId, grip: handle, card, moved: false, x: event.clientX, y: event.clientY, point: [event.clientX, event.clientY], target: null, geometry: boardGeometry(),
+        expectedState: JSON.stringify(state), expectedCells: { ...boardCells }, columns };
+    };
+    card.onpointermove = event => {
+      if (!drag || drag.pointerId !== event.pointerId) return;
+      measureBoard(); if (!drag) return;
+      clearSnap(); drag.point = [event.clientX, event.clientY];
+      if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 6 || drag.columns !== columns) return;
+      event.preventDefault(); drag.moved = true; card.dataset.dragging = '';
+      if (!drag.grip.hasPointerCapture(event.pointerId)) drag.grip.setPointerCapture(event.pointerId);
+      const origin = drag.expectedCells[drag.instance];
+      const hits = [...surface.querySelectorAll('.account[data-cell]')].filter(card => card.dataset.instance !== drag.instance).map(candidate => {
+        const rect = candidate.getBoundingClientRect();
+        const x = Math.max(rect.left - event.clientX, 0, event.clientX - rect.right);
+        const y = Math.max(rect.top - event.clientY, 0, event.clientY - rect.bottom);
+        return { candidate, rect, distance: Math.hypot(x, y), withinHalo: x <= 18 && y <= 18 };
+      }).filter(hit => hit.withinHalo).sort((a,b) => a.distance - b.distance ||
+        Number(a.candidate.dataset.cell) - Number(b.candidate.dataset.cell) || a.candidate.dataset.instance.localeCompare(b.candidate.dataset.instance));
+      // Resolve geometry first. A blocked chosen target never falls through to a neighbor's halo.
+      if (hits.length) {
+        const { candidate, rect } = hits[0];
+        const dx = (event.clientX-(rect.left+rect.width/2))/rect.width, dy = (event.clientY-(rect.top+rect.height/2))/rect.height;
+        if (Math.max(Math.abs(dx),Math.abs(dy)) < .28) return; // Occupied cell center is a collision, not a snap target.
+        if (candidate.classList.contains('missing-account') || candidate.dataset.accountId === drag.accountId) return;
+        const orientation = Math.abs(dx) >= Math.abs(dy) ? 'horizontal' : 'vertical';
+        const side = (orientation === 'horizontal' ? dx : dy) < 0 ? 'before' : 'after';
+        let cell = origin, target = {};
+        if (drag.sourceGroupId) {
+          if (candidate.dataset.sourceGroupId === drag.sourceGroupId) return;
+        } else {
+          const slot=Number(candidate.dataset.cell), delta=side === 'before' ? -1 : 1;
+          cell = slot + delta*(orientation === 'horizontal' ? 1 : columns);
+          if (cell < 0 || (orientation === 'horizontal' && Math.floor(cell/columns)!==Math.floor(slot/columns)) ||
+              Object.entries(drag.expectedCells).some(([key,value])=>value===cell&&key!==drag.instance)) return;
+          target = { targetGroupId: candidate.dataset.sourceGroupId || null, targetAccountId: candidate.dataset.accountId };
+        }
+        drag.target = { cell, ...target };
+        candidate.dataset.snapAxis = orientation; candidate.dataset.snapSide = side;
+        candidate.dataset.snapLabel = drag.sourceGroupId ? t('Отсоединить от группы') : t('Присоединить к группе');
+        showSnap(cell, drag.sourceGroupId ? 'detach' : 'attach'); return;
+      }
+      const rect=surface.getBoundingClientRect(), metrics=cellMetrics();
+      if (!metrics || event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top) return;
+      const localWidth=parseFloat(getComputedStyle(surface).width), scale=rect.width/localWidth;
+      const x=Math.floor((event.clientX-rect.left)/scale/(metrics.width+metrics.gapX));
+      const y=Math.floor((event.clientY-rect.top)/scale/(metrics.height+metrics.gapY)), cell=y*columns+x;
+      if (x>=columns || cell>4095 || cell===origin || Object.values(drag.expectedCells).includes(cell)) return;
+      drag.target={cell}; showSnap(cell,drag.sourceGroupId?'detach':'move');
+    };
+    card.onpointerup = event => {
+      if (!drag || drag.pointerId !== event.pointerId) return;
+      measureBoard(); if (!drag) return;
+      if (Math.hypot(event.clientX - drag.point[0], event.clientY - drag.point[1]) > .5) { cancelDrag(); return; }
+      const params = drag.target && drag.columns === columns ? { accountId: drag.accountId, sourceGroupId: drag.sourceGroupId,
+        expectedState: drag.expectedState, expectedCells: drag.expectedCells, columns: drag.columns, ...drag.target } : null;
+      const moved = drag.moved; clearSnap(); drag = null; delete card.dataset.dragging;
+      suppressClick = moved;
+      if (params) void mutate('group.place', params); else if (moved) { reconcile(); redraw(); }
+    };
+    card.onpointercancel = cancelDrag;
+    card.onlostpointercapture = cancelDrag;
+    card.querySelector('.account-header').prepend(grip);
+    return card;
+  }
+  function cellMetrics() {
+    const first=surface.querySelector('.account[data-cell]'); if (!first) return null;
+    const cardStyle=getComputedStyle(first), style=getComputedStyle(surface);
+    // Drawing and snap overlays use local CSS pixels, not ancestor-scaled client rectangles.
+    return { width:parseFloat(cardStyle.width), height:parseFloat(cardStyle.height),
+      gapX:parseFloat(style.columnGap)||0, gapY:parseFloat(style.rowGap)||0 };
+  }
+  function showSnap(cell, mode) {
+    const metrics=cellMetrics(); if (!metrics) return;
+    const preview=node('div'); preview.className='board-snap'; preview.dataset.mode=mode; preview.setAttribute('aria-hidden','true');
+    Object.assign(preview.style,{left:`${cell%columns*(metrics.width+metrics.gapX)}px`,top:`${Math.floor(cell/columns)*(metrics.height+metrics.gapY)}px`,width:`${metrics.width}px`,height:`${metrics.height}px`});
+    surface.append(preview);
+    for (const axis of ['x','y']) {
+      const guide = node('div'); guide.className = 'board-guide'; guide.dataset.axis = axis; guide.setAttribute('aria-hidden','true');
+      Object.assign(guide.style, axis === 'x' ? {left:`${parseFloat(preview.style.left)+metrics.width/2}px`,height:`${surface.clientHeight}px`} : {top:`${parseFloat(preview.style.top)+metrics.height/2}px`,width:`${surface.clientWidth}px`});
+      surface.append(guide);
+    }
+  }
+  function clearSnap() {
+    if (drag) drag.target = null;
+    surface.querySelectorAll('.board-snap,.board-guide').forEach(e=>e.remove());
+    for (const card of panel.querySelectorAll('[data-snap-axis]')) {
+      delete card.dataset.snapAxis; delete card.dataset.snapSide; delete card.dataset.snapLabel;
+    }
+  }
+  const board = window.AgentLimitsBoard;
+  const surface = panel.querySelector('[data-field="accounts"]');
+  const groupPanels = node('div'); groupPanels.className = 'group-panels'; surface.before(groupPanels);
+  let boardCells = {}, columns = 1;
+  function boardGeometry() {
+    const rect = surface.getBoundingClientRect(), card = surface.querySelector('.account[data-cell]')?.getBoundingClientRect();
+    const style = getComputedStyle(surface);
+    return JSON.stringify([rect.x, rect.y, rect.width, rect.height, style.gridTemplateColumns, style.gridAutoRows,
+      style.columnGap, style.rowGap, card?.width, card?.height]);
+  }
+  function measureBoard() {
+    columns = getComputedStyle(surface).gridTemplateColumns.match(/\d+(?:\.\d+)?px/g)?.length || 1;
+    surface.style.setProperty('--board-columns', columns);
+    if (drag && drag.geometry !== boardGeometry()) { cancelDrag(); return; }
+    drawRegions();
+  }
+  function drawRegions() {
+    surface.querySelector('.region-layer')?.remove();
+    const cards = [...surface.querySelectorAll('.account[data-cell]')];
+    if (!cards.length || surface.getBoundingClientRect().width <= 0) return;
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.classList.add('region-layer'); svg.setAttribute('aria-hidden', 'true');
+    const metrics=cellMetrics(); if (!metrics) return;
+    svg.setAttribute('width', String(surface.clientWidth)); svg.setAttribute('height', String(surface.scrollHeight));
+    for (const group of state?.groups || []) {
+      const slots = cards.filter(c => c.dataset.sourceGroupId === group.id).map(c => Number(c.dataset.cell));
+      const edges = board.edges(slots, columns);
+      if (!edges.length) continue;
+      const container = panel.querySelector(`.account-group[data-group-id="${group.id}"]`);
+      if (container) {
+        const row = Math.min(...slots.map(cell => Math.floor(cell / columns)));
+        const anchor = cards.filter(c => c.dataset.sourceGroupId === group.id && Math.floor(Number(c.dataset.cell) / columns) === row)
+          .sort((a,b) => Number(b.dataset.cell) - Number(a.dataset.cell))[0];
+        const bounds = surface.getBoundingClientRect(), rect = anchor.getBoundingClientRect();
+        const scale = bounds.width / parseFloat(getComputedStyle(surface).width), width = Math.min(228, rect.width / scale);
+        container.dataset.region = 'true';
+        Object.assign(container.style, {left:`${(rect.right-bounds.left)/scale-width}px`,top:`${(rect.top-bounds.top)/scale-24}px`,width:`${width}px`});
+        if (container.parentElement !== surface) {
+          const focused = container.contains(document.activeElement) ? document.activeElement : null;
+          const selection = focused && typeof focused.setSelectionRange === 'function' && focused.selectionStart !== null ? [focused.selectionStart, focused.selectionEnd] : null;
+          surface.append(container);
+          if (focused) { focused.focus({preventScroll:true}); if (selection) focused.setSelectionRange(...selection); }
+        }
+      }
+      const path = document.createElementNS(svg.namespaceURI, 'path');
+      path.classList.add('region-contour'); path.dataset.regionGroupId = group.id;
+      path.dataset.edges = JSON.stringify(edges);
+      path.setAttribute('d', board.contours(slots, columns, metrics.width, metrics.height, metrics.gapX, metrics.gapY).join(' '));
+      const color=palette[group.color || 'mint'];
+      path.setAttribute('stroke', color); path.setAttribute('fill', color); path.setAttribute('fill-rule','evenodd'); svg.append(path);
+    }
+    surface.append(svg);
+  }
+  new ResizeObserver(measureBoard).observe(surface);
+  function render(rows, renderCard) {
+    const current = state || { groups: [], selected: null };
+    const groups = current.groups;
+    if (box.parentElement !== panel && !groups.some(g => g.id === editingGroupId)) { panel.prepend(box); box.open = false; editingGroupId = null; }
+    boardCells = board.cells(current, rows.map(r => r.id));
+    const controls = groups.map(group => {
+      const container = node('div'); container.className = 'account-group'; container.dataset.groupId = group.id;
+      container.dataset.empty = String(group.accountIds.length === 0);
+      container.dataset.orientation = group.orientation || 'grid'; container.dataset.color = group.color || 'mint';
+      container.dataset.selected = String(current.selected === group.id);
+      container.style.setProperty('--group-accent', palette[container.dataset.color]);
+      const header = node('div'); header.className = 'group-heading'; header.append(node('h2', group.name));
+      const count = node('span', String(group.accountIds.length)); count.className = 'group-count'; header.append(count);
+      const choose = button(t(current.selected === group.id ? 'Группа выбрана' : 'Выбрать группу'), () => void mutate('group.select', { groupId: group.id }));
+      choose.setAttribute('aria-label', choose.textContent);
+      choose.setAttribute('aria-pressed', String(current.selected === group.id)); header.append(choose);
+      const edit = () => { if (busy) return; editingGroupId = group.id; draw(); container.append(box); box.open = true; };
+      const rename = () => { edit(); const input = body.querySelector('[aria-label="'+t('Новое название группы')+'"]'); input?.focus({preventScroll:true}); input?.select(); };
+      const title = header.querySelector('h2'); title.tabIndex = 0; title.ondblclick = rename; title.onkeydown = event => { if (event.key === 'F2' || event.key === 'Enter') { event.preventDefault(); rename(); } };
+      const pencil = button('✎', rename); pencil.className = 'group-rename'; pencil.setAttribute('aria-label',t('Переименовать группу')); pencil.title = t('Переименовать группу'); header.append(pencil);
+      const add = button('⚙', edit); add.className = 'group-edit group-settings'; add.setAttribute('aria-label',t('Состав группы')); add.title = t('Настройки группы'); header.append(add);
+      container.append(header); if (editingGroupId === group.id) container.append(box);
+      return container;
+    });
+    groupPanels.replaceChildren(...controls);
+    const cards = board.instances(current, rows.map(r => r.id)).map(instance => {
+      const group = groups.find(g => g.id === instance.groupId) || null;
+      const ordered = group ? group.accountIds.map((id,i) => ({ ...rows.find(r => r.id === id), id, position: i+1 })) : rows;
+      const row = ordered.find(r => r.id === instance.accountId);
+      let card;
+      if (!rows.some(r => r.id === instance.accountId)) { card = node('article', t('Недоступный аккаунт')); card.className = 'account missing-account'; }
+      else card = decorate(renderCard(row, ordered, group), row, group);
+      card.dataset.instance = instance.key; card.dataset.accountId = instance.accountId; card.dataset.sourceGroupId = instance.groupId || '';
+      card.dataset.cell = boardCells[instance.key];
+      card.style.order = String(boardCells[instance.key]);
+      return card;
+    });
+    const occupied = new Set(cards.map(card => Number(card.dataset.cell)));
+    for (let cell = 0; cell < Math.max(-1, ...occupied); cell++) if (!occupied.has(cell)) {
+      const vacancy = node('span'); vacancy.className = 'board-vacancy'; vacancy.setAttribute('aria-hidden', 'true');
+      vacancy.style.order = String(cell); cards.push(vacancy);
+    }
+    queueMicrotask(measureBoard);
+    return cards.sort((a,b) => Number(a.style.order) - Number(b.style.order));
+  }
+  function interacting() { return Boolean(drag) || (!busy && box.open && body.contains(document.activeElement)); }
+  return { refresh, render, interacting, all: () => state?.groups ?? [], selected: () => state?.groups.find(g => g.id === state.selected) ?? null };
+};

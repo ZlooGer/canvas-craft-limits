@@ -1,0 +1,7 @@
+NOT A RELEASE. DO NOT INSTALL AS A FINISHED PRODUCT.
+Hermes runtime group isolation not implemented
+final independent review pending
+owner application check pending
+Only plugin files; CanvasTTY is not patched.
+Craft service is preserved from the original 2.2.0 baseline.
+Process control handles ordinary failures, not hostile same-user process manipulation.

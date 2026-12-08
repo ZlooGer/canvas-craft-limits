@@ -2,6 +2,15 @@
 
 **English** · [Русский](CHANGELOG.ru.md)
 
+## 2.3.0 — review candidate, not released
+
+- Snapshot of the locally installed plugin: compact four-column layouts, whole-card dragging, alignment guides and individual group color/name/order settings.
+- Added the bounded error-log overlay and retained empty groups without automatic deletion.
+- Includes the installed group/Codex/relay services and Windows process helper, not a claim that runtime isolation is complete.
+- Existing installed UI passed 32 headless checks with synthetic service boundaries. Publication compares the reviewed package against its exact remote commit archive.
+- NOT_READY remains: runtime isolation, independent review and owner application acceptance are pending. Earlier live color-action failure and blur are not proven fixed; outer HOME resizing is not implemented. See docs/VALIDATION-2.3.0.md.
+- Published for review on a separate branch; main and existing releases remain unchanged.
+
 ## 2.2.0 — 2026-12-05
 
 - Added English UI through CanvasTTY's locale context: HOME, controls, messages, tooltips and dates. Saved aliases and subscription dates survive language changes.
