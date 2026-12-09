@@ -4,11 +4,12 @@ window.AgentLimitsGroups = function ({ panel, commands, rpc, t, accounts, change
   box.className = 'account-groups';
   const summary = document.createElement('summary'); summary.textContent = t('Группы аккаунтов');
   const body = document.createElement('div'); box.append(summary, body); panel.prepend(box);
+  window.AgentLimitsPanels.bind(box);
   let state = null, busy = false, rendered = '', signature = '', pendingRefresh = false, draftName = '', editingGroupId = null;
   const memberDrafts = new Map(), metadataDrafts = new Map();
   const palette = { mint: '#91d3bc', lavender: '#c2b6d7', blue: '#91bdf0', sand: '#d8bd8b', rose: '#d3a2be' };
   const create = document.createElement('button'); create.type = 'button'; create.disabled = true; create.textContent = t('Создать группу');
-  create.onclick = () => { if (busy) return; editingGroupId = null; panel.prepend(box); draw(); box.open = true; body.querySelector('input[aria-label]').focus(); };
+  create.onclick = () => { if (busy) return; editingGroupId = null; panel.prepend(box); draw(); window.AgentLimitsPanels.open(box, create); };
   if (commands) commands.insertBefore(create, commands.querySelector('[data-field="refresh"]'));
   const node = (tag, text) => { const e = document.createElement(tag); if (text) e.textContent = text; return e; };
   async function mutate(method, params) {
@@ -58,15 +59,11 @@ window.AgentLimitsGroups = function ({ panel, commands, rpc, t, accounts, change
     }
     color.value = metadata.color;
     color.onchange = () => { metadata.color = color.value; metadataDrafts.set(group.id, metadata); };
-    const orientation = node('select'); orientation.setAttribute('aria-label', t('Направление группы'));
-    for (const [token, label] of [...(!group.orientation ? [['', 'Исходная сетка']] : []), ['horizontal', 'Горизонтально'], ['vertical', 'Вертикально']]) {
-      const option = node('option', t(label)); option.value = token; orientation.append(option);
-    }
-    orientation.value = metadata.orientation;
-    orientation.onchange = () => { metadata.orientation = orientation.value; metadataDrafts.set(group.id, metadata); };
-    body.append(rename, color, orientation, button(t('Сохранить оформление'), () => void mutate('group.update', {
-      groupId: group.id, name: metadata.name, color: metadata.color, ...(metadata.orientation ? { orientation: metadata.orientation } : {})
+    body.append(rename, color, button(t('Сохранить оформление'), () => void mutate('group.update', {
+      groupId: group.id, name: metadata.name, color: metadata.color
     })));
+    body.append(node('p', t('Очередь запуска и положение карточек на доске изменяются отдельно.')));
+    body.append(node('h3', t('Приоритет запуска: первый в списке используется первым.')));
     const rows = accounts();
     const list = node('ol');
     for (const [index, id] of group.accountIds.entries()) {
@@ -116,6 +113,7 @@ window.AgentLimitsGroups = function ({ panel, commands, rpc, t, accounts, change
     draw(); redraw();
   }
   box.addEventListener('focusout', () => { setTimeout(reconcile, 0); });
+  document.addEventListener('agent-limits-panel-close', () => { reconcile(); redraw(); });
   box.addEventListener('toggle', () => { if (box.open) void refresh().catch(report); else reconcile(); });
   let drag = null;
   function cancelDrag() {
@@ -131,6 +129,13 @@ window.AgentLimitsGroups = function ({ panel, commands, rpc, t, accounts, change
     const grip = button('⠿', () => {}); grip.className = 'group-drag';
     grip.setAttribute('aria-label', t('Сгруппировать аккаунт {0}', [row.name || row.email || row.id]));
     grip.title = t('Перетащите к краю карточки; для клавиатуры используйте состав группы');
+    grip.addEventListener('keydown', event => {
+      if (!event.altKey || !['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key) || busy) return;
+      event.preventDefault(); measureBoard();
+      const current = boardCells[card.dataset.instance], delta = {ArrowLeft:-1,ArrowRight:1,ArrowUp:-columns,ArrowDown:columns}[event.key], cell=current+delta;
+      if (cell<0 || cell>4095 || Object.values(boardCells).includes(cell) || (Math.abs(delta)===1 && Math.floor(current/columns)!==Math.floor(cell/columns))) return;
+      void mutate('group.place',{accountId:row.id,sourceGroupId:group?.id || null,cell,columns,expectedCells:{...boardCells},expectedState:JSON.stringify(state)});
+    });
     let suppressClick = false;
     card.addEventListener('click', event => { if (suppressClick) { suppressClick = false; event.preventDefault(); event.stopImmediatePropagation(); } }, true);
     card.onpointerdown = event => {
@@ -298,12 +303,12 @@ window.AgentLimitsGroups = function ({ panel, commands, rpc, t, accounts, change
       const choose = button(t(current.selected === group.id ? 'Группа выбрана' : 'Выбрать группу'), () => void mutate('group.select', { groupId: group.id }));
       choose.setAttribute('aria-label', choose.textContent);
       choose.setAttribute('aria-pressed', String(current.selected === group.id)); header.append(choose);
-      const edit = () => { if (busy) return; editingGroupId = group.id; draw(); container.append(box); box.open = true; };
+      const edit = () => { if (busy) return; editingGroupId = group.id; draw(); container.append(box); window.AgentLimitsPanels.open(box, document.activeElement); };
       const rename = () => { edit(); const input = body.querySelector('[aria-label="'+t('Новое название группы')+'"]'); input?.focus({preventScroll:true}); input?.select(); };
       const title = header.querySelector('h2'); title.tabIndex = 0; title.ondblclick = rename; title.onkeydown = event => { if (event.key === 'F2' || event.key === 'Enter') { event.preventDefault(); rename(); } };
       const pencil = button('✎', rename); pencil.className = 'group-rename'; pencil.setAttribute('aria-label',t('Переименовать группу')); pencil.title = t('Переименовать группу'); header.append(pencil);
       const add = button('⚙', edit); add.className = 'group-edit group-settings'; add.setAttribute('aria-label',t('Состав группы')); add.title = t('Настройки группы'); header.append(add);
-      container.append(header); if (editingGroupId === group.id) container.append(box);
+      container.append(header); if (editingGroupId === group.id && !box.closest('dialog[open]')) container.append(box);
       return container;
     });
     groupPanels.replaceChildren(...controls);
@@ -327,6 +332,6 @@ window.AgentLimitsGroups = function ({ panel, commands, rpc, t, accounts, change
     queueMicrotask(measureBoard);
     return cards.sort((a,b) => Number(a.style.order) - Number(b.style.order));
   }
-  function interacting() { return Boolean(drag) || (!busy && box.open && body.contains(document.activeElement)); }
+  function interacting() { return Boolean(drag) || (!busy && Boolean(window.AgentLimitsPanels.active())); }
   return { refresh, render, interacting, all: () => state?.groups ?? [], selected: () => state?.groups.find(g => g.id === state.selected) ?? null };
 };

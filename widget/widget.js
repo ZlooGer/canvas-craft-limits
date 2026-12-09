@@ -75,6 +75,7 @@ async function recordError(source, account, code, at = Date.now()) {
   await host.storage.set('error-journal-v1', errorLog).catch(() => {});
 }
 void errorLogReady.then(drawErrors);
+window.AgentLimitsPanels.bind(document.querySelector('#error-journal'));
 async function migrateLegacy() {
   const marker = 'hermes-legacy-imported';
   if (await host.storage.get(marker)) return;
@@ -139,6 +140,7 @@ let confirmingReset = null;
 let applyingReset = false;
 let confirmingRemoval = null;
 let removing = false;
+let updateTerminalPreview = () => {};
 const groupControls = !craft || codex ? window.AgentLimitsGroups({
   panel, commands, rpc, t, accounts: () => last.accounts, changed: () => sync('usage.get'), redraw: () => draw(last),
   report: () => { void recordError(source, '', 'action'); action.textContent = t("Не удалось выполнить действие. Проверьте разрешение нативного сервиса."); },
@@ -157,11 +159,11 @@ const relayControls = codex ? {
       if (!id) continue;
       let controls = relayPanels.get(id);
       if (!controls) {
-        controls = window.AgentLimitsRelay({ panel: container, rpc, t, groupId: id, group: () => groupControls.all().find(g => g.id === id),
+        controls = window.AgentLimitsRelay({ panel: container, rpc, t, groupId: id, accounts: () => last.accounts, group: () => groupControls.all().find(g => g.id === id),
           report: (code, at) => { void recordError(source, groupControls.all().find(g => g.id === id)?.name ?? '', code, at); action.textContent = relayReasons[code] ?? relayReasons.RELAY_UNAVAILABLE; },
         });
         relayPanels.set(id, controls);
-      } else container.append(controls.element);
+      } else if (!controls.element.closest('dialog[open]')) container.append(controls.element);
     }
   },
   async refresh() {
@@ -224,7 +226,8 @@ function quota(row) {
   list.append(metric(t("5 часов"), row.fiveHour, 'short', row.fiveHourReset, svg, values),
     metric(t("Неделя"), row.weekly, 'week', row.weeklyReset, svg, values));
   ring.append(svg, values);
-  wrap.append(ring, list);
+  const caption = element('p',t('Осталось')); caption.className='quota-caption';
+  wrap.append(caption, ring, list);
   return wrap;
 }
 function displayName(row) {
@@ -306,7 +309,8 @@ function billingRow(row, credits) {
   wrap.append(input);
   const remove = button(t("Удалить"), () => {
     confirmingRemoval = row.id;
-    draw(last);
+    const sheet = window.AgentLimitsPanels.active();
+    if (sheet && !sheet.querySelector('.remove-confirmation')) sheet.append(removalConfirmation(row));
   });
   remove.className = 'delete-account';
   remove.setAttribute('aria-label', t("Удалить аккаунт"));
@@ -322,8 +326,9 @@ function removalConfirmation(row) {
   controls.append(element('p', t("Удалить аккаунт {0} и его сохранённую авторизацию?", [displayName(row)])));
   const confirm = button(t("Подтвердить удаление"), async () => {
     if (removing) return;
+    const removalSheet = controls.closest('dialog');
     removing = true;
-    draw(last);
+    controls.querySelectorAll('button').forEach(button => { button.disabled = true; });
     try {
       const result = await rpc('profile.remove', { accountId: row.id, confirmed: true });
       if (!result?.ok) throw new Error('Unconfirmed');
@@ -334,10 +339,11 @@ function removalConfirmation(row) {
     } finally {
       removing = false;
       confirmingRemoval = null;
+      if (removalSheet?.open) removalSheet.close();
       await sync('usage.get');
     }
   });
-  const cancel = button(t("Отмена"), () => { confirmingRemoval = null; draw(last); });
+  const cancel = button(t("Отмена"), () => { confirmingRemoval = null; controls.remove(); });
   confirm.disabled = cancel.disabled = removing;
   controls.append(confirm, cancel);
   return controls;
@@ -385,7 +391,7 @@ function rename(row, header, title) {
   input.addEventListener('blur', () => finish(true));
 }
 function draw(snapshot) {
-  if (editingLabel !== null || groupControls?.interacting()) return;
+  if (editingLabel !== null || groupControls?.interacting() || window.AgentLimitsPanels.active()) return;
   model.hidden = !snapshot.model;
   model.textContent = snapshot.model ? t("Модель по умолчанию · {0}", [snapshot.model]) : '';
   if (!craft) prepareNames(snapshot);
@@ -485,7 +491,13 @@ function draw(snapshot) {
     email.hidden = (!craft || codex) && (!row.email || row.email === displayName(row));
     if (row.email) email.title = row.email;
     const identity = element('div'); identity.className = 'account-identity'; identity.append(email);
+    if (row.active) { const selected = element('small',t('Выбран для новых запусков')); selected.className='account-selected'; identity.append(selected); }
     card.append(identity, list);
+    const accountMore = element('details'); accountMore.className='account-more';
+    accountMore.append(element('summary',t('Настройки аккаунта')));
+    window.AgentLimitsPanels.bind(accountMore);
+    const accountHome = element('div'); accountHome.className='account-settings-home'; accountHome.append(accountMore);
+    card.append(accountHome);
     if (Object.hasOwn(states, row.status)) {
       const state = element('small', states[row.status]);
       state.className = 'account-state';
@@ -493,8 +505,8 @@ function draw(snapshot) {
     }
     if (craft) {
       const controls = element('div');
-      card.append(billingRow(row));
-      if (confirmingRemoval === row.id) card.append(removalConfirmation(row));
+      accountMore.append(billingRow(row));
+      if (confirmingRemoval === row.id) accountMore.append(removalConfirmation(row));
       controls.className = 'panel-actions';
       const select = button(row.active ? t("Выбран") : t("Выбрать"), () => mutate('profile.select', { accountId: row.id }));
       select.disabled = row.active || !(codex ? ['READY'] : ['READY','UNKNOWN']).includes(row.status);
@@ -525,8 +537,8 @@ function draw(snapshot) {
       info.className = 'credits';
       card.append(info);
     }
-    card.append(billingRow(row, credits));
-    if (confirmingRemoval === row.id) card.append(removalConfirmation(row));
+    accountMore.append(billingRow(row, credits));
+    if (confirmingRemoval === row.id) accountMore.append(removalConfirmation(row));
     const resetActions = element('div'); resetActions.className = 'reset-actions';
     card.append(resetActions);
     if (credits && snapshot.canRedeemReset) {
@@ -564,12 +576,19 @@ function draw(snapshot) {
   const focused = panel.contains(document.activeElement) && document.activeElement.matches('.task-relay input, .task-relay textarea') ? document.activeElement : null;
   const selection = focused ? [focused.selectionStart, focused.selectionEnd] : null;
   accounts.replaceChildren(...(groupControls ? groupControls.render(snapshot.accounts, renderCard) : ordered.map(row => renderCard(row, ordered))));
+  if (!snapshot.accounts.length) {
+    const empty = element('p',t('Нет аккаунтов. Нажмите «Войти / добавить аккаунт», затем обновите данные.'));
+    empty.className='empty-state'; accounts.append(empty);
+  }
+  for (const disabled of accounts.querySelectorAll('button:disabled')) if (!disabled.title) disabled.title=t('Действие недоступно: проверьте состояние аккаунта и обновите данные.');
   relayControls?.mount();
   if (focused?.isConnected) { focused.focus({ preventScroll: true }); focused.setSelectionRange(...selection); }
   updated.textContent = Number.isFinite(snapshot.lastSuccess) ? dateFormat.format(snapshot.lastSuccess) : '—';
   if (Number.isFinite(snapshot.lastSuccess)) updated.dateTime = new Date(snapshot.lastSuccess).toISOString();
   else updated.removeAttribute('datetime');
+  accounts.dataset.freshness = ['ok','accountsOnly','noAccounts','partial'].includes(snapshot.status) ? 'current' : 'unconfirmed';
 }
+document.addEventListener('agent-limits-panel-close', () => { confirmingRemoval = null; draw(last); });
 async function redeemReset(label) {
   if (applyingReset) return;
   applyingReset = true;
@@ -633,6 +652,7 @@ async function sync(method, initial = false) {
       result = await rpc('usage.refresh');
     }
     last = result;
+    updateTerminalPreview();
     if (groupControls) await groupControls.refresh().catch(() => {});
     if (relayControls) await relayControls.refresh().catch(() => {});
     if (last.error) void recordError(source, '', last.error.code, last.error.at);
@@ -735,6 +755,7 @@ field('launch').onclick = () => void mutate('craft.launch', null);
 if (codex) {
   const details = element('details'); details.className = 'task-relay independent-terminal';
   details.append(element('summary', t("Новый терминал Codex")), element('p', t("Выбранный аккаунт закрепляется за карточкой. Эстафета не включается.")));
+  window.AgentLimitsPanels.bind(details);
   const form = element('form'), inputs = {};
   for (const [key, label, max] of [['cwd', t("Рабочая папка нового терминала"), 4096], ['title', t("Название нового терминала"), 60]]) {
     const wrap = element('label', label), input = element('input');
@@ -743,8 +764,16 @@ if (codex) {
     wrap.append(input); form.append(wrap); inputs[key] = input;
   }
   const submit = element('button', t("Открыть терминал Codex")); submit.type = 'submit'; form.append(submit); details.append(form);
-  panel.append(details);
+  const preview = element('p'); preview.className='launch-preview'; preview.setAttribute('role','status'); form.prepend(preview);
   let creating = false;
+  const updatePreview = () => {
+    const account=last.accounts.find(row=>row.active && row.status==='READY');
+    preview.textContent=t('Группа: {0}. Аккаунт: {1}. Папка: {2}.',[groupControls?.selected()?.name || t('Без группы'),account ? displayName(account) : t('Не выбран'),inputs.cwd.value || t('Не указана')]);
+    submit.disabled=creating || !account; submit.title=account ? '' : t('Сначала выберите доступный аккаунт.');
+  };
+  details.addEventListener('toggle',updatePreview); form.addEventListener('input',updatePreview);
+  updateTerminalPreview = updatePreview;
+  panel.append(details);
   form.onsubmit = async event => {
     event.preventDefault(); if (creating) return;
     creating = true; submit.disabled = true;
@@ -759,7 +788,7 @@ if (codex) {
     } catch {
       void recordError(source, '', 'action');
       action.textContent = t("Запуск не подтверждён. Проверьте карточки перед повтором.");
-    } finally { creating = false; submit.disabled = false; }
+    } finally { creating = false; updatePreview(); }
   };
 }
 let ready;

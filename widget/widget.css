@@ -347,3 +347,54 @@ main { padding: .65rem; }
   .panel-actions { flex-wrap: wrap; }
   .panel-actions > [data-field="launch"] { order: 1; }
 }
+
+/* Review: every editor uses the plugin's native modal top layer, not a card overlay. */
+dialog.plugin-sheet {
+  width: min(42rem, calc(100vw - 1.4rem)); max-width: calc(100vw - 1.4rem);
+  max-height: calc(100dvh - 1.4rem); margin: auto; padding: 1rem;
+  overflow: auto; overscroll-behavior: contain; color: var(--text);
+  background: var(--surface); border: 1px solid var(--border); border-radius: .9rem;
+  box-shadow: 0 1rem 4rem #0009;
+}
+dialog.plugin-sheet::backdrop { background: #070b12b8; }
+dialog.plugin-sheet > h2 { margin: 0 5.5rem .85rem 0; font-size: 1.1rem; overflow-wrap: anywhere; }
+.sheet-close { position: sticky; top: 0; float: right; margin-top: -2.5rem; min-height: 2rem; background: var(--surface); }
+dialog.plugin-sheet .account-groups[open], dialog.plugin-sheet .task-relay[open], dialog.plugin-sheet #error-journal[open] {
+  position: static; width: 100%; max-height: none; margin: 0; padding: 0; border: 0;
+  overflow: visible; background: var(--surface); box-shadow: none;
+}
+dialog.plugin-sheet > details > summary { display: none; }
+dialog.plugin-sheet .account-groups .group-create, dialog.plugin-sheet .account-groups .group-route { display: none; }
+dialog.plugin-sheet .account-groups:not(:has(h3)) .group-create, dialog.plugin-sheet .account-groups:not(:has(h3)) .group-route { display: flex; }
+dialog.plugin-sheet .remove-confirmation { position: static; width: 100%; max-height: none; margin-top: 1rem; background: var(--surface); }
+dialog.plugin-sheet .billing { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: .6rem; }
+dialog.plugin-sheet .billing > span { grid-column: 1 / -1; }
+dialog.plugin-sheet .delete-account { color: #ffb6a8; border-color: #9c625b; margin-top: 1rem; }
+dialog.plugin-sheet :is(input,textarea,select,button) { max-width: 100%; }
+:is(input,textarea,select,summary):focus-visible { outline: 2px solid var(--short); outline-offset: 3px; }
+button:disabled { cursor: not-allowed; }
+.quota-caption { grid-column: 1 / -1; margin: .15rem 0 0; color: var(--muted); font-size: .8rem; }
+.account[data-cell] .quota { --ring-size: clamp(72px, 30cqw, 96px); }
+.account[data-cell] .metric { grid-template-columns: minmax(0,1fr) auto; gap: .05rem .3rem; }
+.account-identity { flex-wrap: wrap; }
+.account-selected { color: var(--short); font-size: .75rem; }
+.account-settings-home { order: 8; margin-top: .5rem; }
+.account-more > summary { padding: .3rem 0; font-size: .8rem; color: var(--muted); cursor: pointer; }
+.account-more:not([open]) > :not(summary) { display: none; }
+.group-heading h2 { max-width: 100%; }
+.summary-line { flex-wrap: wrap; white-space: normal; overflow: visible; }
+.summary-line p { flex: 1 1 14rem; overflow-wrap: anywhere; }
+.summary-line p + p { flex-wrap: wrap; gap: .25rem; }
+.group-heading [aria-pressed] { white-space: nowrap; }
+.account-groups > div > p { width: 100%; color: var(--muted); font-size: .85rem; }
+.task-relay li > details { margin-left: auto; }
+.account-group[data-region] > .task-relay:not([open]) { position: absolute; right: 0; top: -1.7rem; margin: 0; padding: .2rem .4rem; background: var(--surface); }
+[data-field="accounts"]:has(.account-group .task-relay) { margin-top: 3.8rem; }
+.empty-state { color: var(--muted); padding: .8rem; border: 1px dashed var(--border); border-radius: .6rem; }
+[data-freshness="unconfirmed"] .quota-caption::after { content: ' · ?'; }
+@media (max-width: 360px) {
+  .toolbar nav { width: 100%; justify-content: space-between; }
+  .toolbar [data-tab] { padding: .3rem .4rem; }
+  .toolbar button { white-space: normal; }
+  .panel-actions > [data-field="add"] { white-space: normal; }
+}

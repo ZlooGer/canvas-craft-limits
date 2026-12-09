@@ -1,5 +1,7 @@
 # 2.3.0 review candidate — not a finished release
 
+Historical baseline below applies to f46b2a9 only. For the changed follow-up candidate, use [REVIEW-FOLLOWUP.md](REVIEW-FOLLOWUP.md) and its new test results; previous 199/32 checks are not acceptance of the changed files.
+
 This branch contains a snapshot of the installed plugin, not the surrounding development workspace. Stable main and existing releases are not replaced by this review candidate. The original NOT_READY.txt is retained.
 
 ## Changes available for review

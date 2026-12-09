@@ -8,7 +8,31 @@ export function createProcessControl({ executable = fileURLToPath(new URL('../na
   const sessions = new Map();
   function owned(id) { const state = sessions.get(id); if (!state) throw new Error('Unknown controlled session'); return state; }
   function notify(s) { for (const check of [...s.waiters]) check(); }
-  function fail(s, reason) { s.phase = 'failed'; s.error = new Error(reason); notify(s); }
+  function fail(s, reason) {
+    s.phase = 'failed'; s.error ??= new Error(reason); notify(s);
+    void cleanup(s).catch(() => {});
+  }
+  function cleanup(s) {
+    if (s.cleaning) return s.cleaning;
+    s.closed = true; notify(s);
+    if (!s.child || s.dead) return Promise.resolve();
+    s.cleaning = new Promise((resolve, reject) => {
+      let timer;
+      const finish = error => {
+        clearTimeout(timer); s.child.removeListener('close', closed);
+        if (error) reject(error); else resolve();
+      };
+      const closed = () => { s.dead = true; finish(); };
+      s.child.once('close', closed);
+      // EOF disposes the Job; escalation must still confirm controller exit before release.
+      timer = setTimeout(() => {
+        timer = setTimeout(() => finish(new Error('Controller cleanup deadline exceeded')), 2000);
+        try { s.child.kill(); } catch { finish(new Error('Controller cleanup failed')); }
+      }, 2000);
+      try { s.child.stdin.end(); } catch { /* The bounded kill/close path remains active. */ }
+    }).catch(error => { s.cleaning = null; throw error; });
+    return s.cleaning;
+  }
   function wait(s, check, milliseconds) {
     return new Promise((resolve, reject) => {
       const finish = () => {
@@ -42,13 +66,10 @@ export function createProcessControl({ executable = fileURLToPath(new URL('../na
   async function release(sessionId) {
     const s = owned(sessionId);
     if (!s.releasing) s.releasing = (async () => {
-      s.closed = true; notify(s); s.child.stdin.end();
-      if (!s.dead) await new Promise(resolve => {
-        const timer = setTimeout(() => s.child.kill(), 6000);
-        s.child.once('close', () => { clearTimeout(timer); resolve(); });
-      });
+      await cleanup(s);
+      if (s.child && !s.dead) throw new Error('Controller stop is unconfirmed');
       sessions.delete(sessionId);
-    })();
+    })().catch(error => { s.releasing = null; throw error; });
     return s.releasing;
   }
   return {

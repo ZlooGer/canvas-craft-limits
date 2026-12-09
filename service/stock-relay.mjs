@@ -33,9 +33,10 @@ export function createStockRelay({ host, control, ...options }) {
     if (method === 'sessions.list') {
       const result = await host(method, params);
       if (!Array.isArray(result?.sessions)) throw new Error('Host sessions are unavailable');
-      return { sessions: result.sessions.filter(card => card.owned === true && card.provider === 'codex' &&
-        (managed.has(card.id) || card.environment?.pluginId === 'local.agent-limits' && card.environment.kind === 'codex-relay'))
-        .map(card => control.status(card.id)?.phase === 'stopped' ? { ...card, exitCode: 0 } : card) };
+      const isManaged = card => card.owned === true && card.provider === 'codex' &&
+        (managed.has(card.id) || card.environment?.pluginId === 'local.agent-limits' && card.environment.kind === 'codex-relay');
+      return { sessions: result.sessions.filter(card => params.ownedOnly !== true || isManaged(card))
+        .map(card => isManaged(card) && control.status(card.id)?.phase === 'stopped' ? { ...card, exitCode: 0 } : card) };
     }
     throw new Error('Unsupported managed relay operation');
   };

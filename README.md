@@ -1,5 +1,7 @@
 # Agent Limits for CanvasTTY
 
+Review follow-up: [corrections, updated UI and verification boundaries](docs/REVIEW-FOLLOWUP.md). The latest candidate is no longer an exact snapshot of the installed plugin. Native helper source and build verification are included under native/.
+
 > This branch is a 2.3.0 review candidate, NOT a finished release. See [validation and remaining limitations](docs/VALIDATION-2.3.0.md) and [NOT_READY.txt](NOT_READY.txt). It includes compact account cards, dragging, per-group color/order settings and a bounded error log. The guide and screenshots below describe stable 2.2.0. Installing the repository URL still fetches main, not this branch. Candidate minimum host version: 2.0.0.
 
 **English** · [Русский](README.ru.md)

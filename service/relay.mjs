@@ -92,7 +92,7 @@ export function createRelay({ root, host, inventory, groups, verify = readCheckp
       const current = snapshot.accounts.find(a => a.id === task.accountId);
       if (task.phase === 'running') {
         if (!current || ![current.fiveHour, current.weekly].every(Number.isFinite)) return save(task, 'blocked', 'LIMITS_UNKNOWN');
-        if (current.fiveHour < 95 && current.weekly < 100) return;
+        if (current.fiveHour < 95 && current.weekly < 95) return;
         task.nonce = randomUUID(); task.deadline = now() + 90000;
         await save(task, 'checkpoint', 'CHECKPOINT_REQUESTED');
         const sent = await host('sessions.send', { sessionId: task.sessionId, text: 'Требуется передача задачи: прекрати новые этапы, сохрани фактическую контрольную точку и останови запись.\n' + instructions(task), submit: true });
