@@ -2,24 +2,29 @@
   "apiVersion": 2,
   "id": "local.agent-limits",
   "name": "Лимиты Агентов",
-  "version": "2.2.0",
-  "minHostVersion": "1.8.5",
-  "description": "Раздельные аккаунты и лимиты Hermes и CraftAnything.",
+  "version": "2.3.0",
+  "minHostVersion": "2.0.0",
+  "description": "Независимые аккаунты и лимиты Hermes, CraftAnything и терминалов Codex. Журнал ошибок.",
   "platforms": [
     "canvastty"
   ],
   "permissions": [
-    "storage"
+    "storage",
+    "launch:contribute",
+    "environment:provide",
+    "sessions:events",
+    "sessions:launch",
+    "sessions:control"
   ],
   "contributions": [
     {
       "id": "limits-home",
       "kind": "home-widget",
       "title": "Лимиты Агентов",
-      "entry": "widget/home.html",
+      "entry": "widget/index.html",
       "defaultSize": {
-        "columns": 4,
-        "rows": 2
+        "columns": 12,
+        "rows": 8
       }
     },
     {
@@ -35,6 +40,14 @@
         "width": 280,
         "height": 240
       }
+    },
+    {
+      "id": "limits-window",
+      "kind": "window",
+      "title": "Лимиты Агентов",
+      "entry": "widget/index.html",
+      "defaultSize": { "width": 1100, "height": 760 },
+      "minSize": { "width": 360, "height": 320 }
     }
   ],
   "services": [
@@ -42,13 +55,53 @@
       "id": "hermes-usage",
       "title": "Лимиты Hermes",
       "description": "Читает лимиты, по кнопке выставляет приоритет в Hermes и показывает доступные сбросы подключённого Codex.",
-      "entry": "service/hermes.mjs"
+      "entry": "service/hermes.mjs",
+      "environments": [{
+        "kind": "hermes-group",
+        "label": "Hermes · аккаунты группы",
+        "appliesTo": ["hermes"],
+        "keeps": {"launch": true},
+        "fields": [{"key":"groupId","kind":"text","label":"ID группы Hermes","maxLength":36}]
+      }]
     },
     {
       "id": "craft-usage",
       "title": "Лимиты агентов Craft",
       "description": "Управляет отдельными профилями Codex и получает лимиты через Codex CLI.",
       "entry": "service/usage.mjs"
+    },
+    {
+      "id": "codex-usage",
+      "title": "Лимиты Codex",
+      "description": "Независимый пул аккаунтов для новых локальных терминалов Codex.",
+      "entry": "service/codex.mjs",
+      "environments": [{
+        "kind": "codex-relay",
+        "label": "Codex · эстафета под управлением сторожа",
+        "appliesTo": ["codex"],
+        "keeps": { "launch": true },
+        "fields": [
+          { "key": "groupId", "kind": "text", "label": "ID группы", "default": "", "maxLength": 36 },
+          { "key": "accountId", "kind": "text", "label": "ID аккаунта", "default": "", "maxLength": 36 }
+        ]
+      }, {
+        "kind": "codex-account",
+        "label": "Codex · закреплённый аккаунт",
+        "appliesTo": ["codex"],
+        "keeps": { "launch": true },
+        "fields": [
+          { "key": "groupId", "kind": "text", "label": "ID группы (пусто — активная)", "default": "", "maxLength": 36 },
+          { "key": "accountId", "kind": "text", "label": "ID аккаунта (пусто — очередь)", "default": "", "maxLength": 36 }
+        ]
+      }],
+      "launch": {
+        "policy": true,
+        "appliesTo": ["codex"],
+        "fields": [
+          { "key": "groupId", "kind": "select", "label": "Группа Codex", "optionsFrom": "service", "default": "auto", "options": [{ "value": "auto", "label": "Активная группа" }] },
+          { "key": "accountId", "kind": "select", "label": "Аккаунт Codex", "optionsFrom": "service", "default": "auto", "options": [{ "value": "auto", "label": "По очереди группы" }] }
+        ]
+      }
     }
   ]
 }
