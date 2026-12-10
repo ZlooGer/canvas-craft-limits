@@ -1,7 +1,7 @@
-NOT A RELEASE. DO NOT INSTALL AS A FINISHED PRODUCT.
-Hermes runtime group isolation not implemented
-final independent review pending
-owner application check pending
-Only plugin files; CanvasTTY is not patched.
-Craft service is preserved from the original 2.2.0 baseline.
-Process control handles ordinary failures, not hostile same-user process manipulation.
+NOT A STABLE RELEASE. REVIEW CANDIDATE ONLY.
+Hermes group routing is implemented; representative native/synthetic paths pass.
+Full live GUI activation, two distinct live accounts, exhaustive branch coverage,
+real refresh lifecycle and final independent acceptance remain unverified.
+Only plugin files; CanvasTTY and Hermes core are not patched.
+Existing Codex/Craft services and Windows native helper are unchanged in this update.
+Process control does not promise protection from hostile same-user processes.

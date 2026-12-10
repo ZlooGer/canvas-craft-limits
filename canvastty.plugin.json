@@ -55,7 +55,14 @@
       "id": "hermes-usage",
       "title": "Лимиты Hermes",
       "description": "Читает лимиты, по кнопке выставляет приоритет в Hermes и показывает доступные сбросы подключённого Codex.",
-      "entry": "service/hermes.mjs"
+      "entry": "service/hermes.mjs",
+      "environments": [{
+        "kind": "hermes-group",
+        "label": "Hermes · аккаунты группы",
+        "appliesTo": ["hermes"],
+        "keeps": {"launch": true},
+        "fields": [{"key":"groupId","kind":"text","label":"ID группы Hermes","maxLength":36}]
+      }]
     },
     {
       "id": "craft-usage",

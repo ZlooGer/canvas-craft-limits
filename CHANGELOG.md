@@ -2,6 +2,13 @@
 
 **English** · [Русский](CHANGELOG.ru.md)
 
+## 2.3.0 — candidate update, 2026-12-10
+
+- Added ordinary interactive Hermes terminals with frozen groups, per-send principal gates and fail-closed exhaustion.
+- Updated group dragging, selected-group styling and guarded delete confirmation.
+- Packaged concurrent PTY A/B passed with a synthetic physical boundary; one separate real request passed. Current GUI activation, two distinct live groups and full acceptance remain unverified.
+- Existing native helper and Codex/Craft services preserved. See docs/HERMES-GROUPS.md for evidence and activation. Draft PR only; no main merge or stable release.
+
 ## 2.3.0 — review candidate, not released
 
 - Snapshot of the locally installed plugin: compact four-column layouts, whole-card dragging, alignment guides and individual group color/name/order settings.

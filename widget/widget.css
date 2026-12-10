@@ -307,19 +307,25 @@ html[data-surface="home-widget"] {
 .board-guide[data-axis="y"] { left: 0; border-top: 1px dashed var(--short); }
 .board-vacancy { min-width: 0; visibility: hidden; pointer-events: none; }
 .region-layer { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; z-index: 0; }
-.region-contour { fill-opacity: .28; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.region-contour { fill-opacity: .10; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.region-contour[data-selected="true"] { fill-opacity: .32; stroke-width: 3; }
 .group-panels { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 280px),1fr)); gap: .75rem; }
 .group-panels > .account-group { max-width: none; padding: .6rem; }
 .group-panels .group-heading { margin: 0; }
 .group-panels:empty { display: none; }
-[data-field="accounts"]:has([data-cell]) { margin-top: 2rem; }
+[data-field="accounts"]:has([data-cell]) { margin-top: 2rem; row-gap: 42px; }
 .account-group[data-region], [data-surface="home-widget"] .account-group[data-region] {
   position: absolute; z-index: 5; padding: 0; border: 0; border-radius: 0; background: transparent;
 }
 .account-group[data-region] .group-heading {
-  display: flex; flex-wrap: nowrap; gap: .2rem; height: 22px; margin: 0;
-  padding: 0 .15rem; background: var(--surface); border: 1px solid var(--group-accent); border-radius: .4rem;
+  display: flex; flex-wrap: nowrap; gap: .2rem; height: 24px; margin: 0;
+  padding: 0 .4rem; background: color-mix(in srgb, var(--group-accent) 10%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--group-accent) 55%, var(--border)); border-bottom: 0; border-radius: .6rem .6rem 0 0;
 }
+.account-group[data-region][data-selected="true"] .group-heading {
+  background: color-mix(in srgb, var(--group-accent) 28%, var(--surface)); border-color: var(--group-accent);
+}
+.account-group .group-heading [aria-pressed="true"] { color: var(--group-accent); border-color: var(--group-accent); }
 .account-group[data-region] .group-heading h2 { min-width: 0; font-size: .8rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .account-group[data-region] .group-count { font-size: .7rem; padding: 0 .25rem; }
 .account-group[data-region] .group-heading button { flex: none; width: 20px; min-height: 18px; height: 18px; padding: 0; font-size: .8rem; }

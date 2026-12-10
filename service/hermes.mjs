@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { createGroups } from './groups.mjs';
+import { createHermesLaunch } from './hermes-launch.mjs';
 import { randomUUID } from 'node:crypto';
 import { realpathSync } from 'node:fs';
 import { readFile, readdir, stat } from 'node:fs/promises';
@@ -422,7 +423,8 @@ function serve() {
   const feed = createFeed(cli.read, Date.now, configuredModel);
   const input = createInterface({ input: process.stdin });
   let initialized = false;
-  let groups = null;
+  let groups = null, launcher = null;
+  const hostRequests = new Map();
   let closed = false;
   let credits = null;
   let resetTarget = null;
@@ -458,17 +460,30 @@ function serve() {
   function close() {
     if (closed) return;
     closed = true;
+    for (const pending of hostRequests.values()) { clearTimeout(pending.timer); pending.reject(new Error('Host closed')); }
+    hostRequests.clear();
     loginChild?.kill();
     cli.stop();
     input.close();
     process.stdin.pause();
   }
   const send = value => process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', ...value })}\n`);
+  const host = (method, params) => new Promise((resolve, reject) => {
+    const id = `hermes-${randomUUID()}`;
+    const timer = setTimeout(() => { hostRequests.delete(id); reject(new Error('Host request unconfirmed')); }, 15000);
+    hostRequests.set(id, {resolve,reject,timer}); send({id,method,params});
+  });
   input.on('line', line => {
     if (closed || line.length > 16_384) return;
     let request;
     try { request = JSON.parse(line); } catch { return; }
     if (request?.jsonrpc !== '2.0') return;
+    if (request.method === undefined && typeof request.id === 'string') {
+      const pending = hostRequests.get(request.id); if (!pending) return;
+      hostRequests.delete(request.id); clearTimeout(pending.timer);
+      request.error ? pending.reject(new Error('Host request failed')) : pending.resolve(request.result);
+      return;
+    }
     if (request.method === 'canvastty.initialize' && request.id === undefined) {
       initialized = request.params?.apiVersion === 2 && request.params?.serviceId === 'hermes-usage';
       if (initialized && typeof request.params.dataDir === 'string' && isAbsolute(request.params.dataDir)) {
@@ -476,6 +491,8 @@ function serve() {
           if (!orderKnown || orderPending) throw new Error('Account inventory unavailable');
           return [...order.keys()];
         });
+        launcher = createHermesLaunch({root:join(request.params.dataDir,'hermes-launches'),
+          authority:join(hermesHome(),'auth.json'),groups,host,executable:join(localAppData(),'hermes','bin','hermes.exe')});
       }
       return;
     }
@@ -483,6 +500,12 @@ function serve() {
     if (!Number.isSafeInteger(request.id)) return;
     const { id, method, params } = request;
     if (!initialized) return send({ id, error: { code: -32000, message: 'Service not initialized' } });
+    if (method === 'terminal.launch' || (typeof method === 'string' && method.startsWith('canvastty.environment.'))) {
+      if (!launcher) return send({id,error:{code:-32000,message:'Group launcher unavailable'}});
+      const run = method === 'terminal.launch' ? launcher.launch(params) : launcher.environment(method.slice('canvastty.environment.'.length),params);
+      void run.then(result=>send({id,result}),()=>send({id,error:{code:-32000,message:'Запуск группы Hermes не подтверждён; автоматического повтора нет.'}}));
+      return;
+    }
     if (typeof method === 'string' && method.startsWith('group.')) {
       if (!groups) return send({ id, error: { code: -32000, message: 'Account groups unavailable' } });
       void groups.dispatch(method, params).then(result => send({ id, result }),

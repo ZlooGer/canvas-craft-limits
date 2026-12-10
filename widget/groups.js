@@ -1,12 +1,13 @@
 'use strict';
-window.AgentLimitsGroups = function ({ panel, commands, rpc, t, accounts, changed, redraw, report }) {
+window.AgentLimitsGroups = function ({ panel, commands, rpc, t, accounts, changed, redraw, report, launch = null }) {
   const box = document.createElement('details');
   box.className = 'account-groups';
   const summary = document.createElement('summary'); summary.textContent = t('Группы аккаунтов');
   const body = document.createElement('div'); box.append(summary, body); panel.prepend(box);
   window.AgentLimitsPanels.bind(box);
   let state = null, busy = false, rendered = '', signature = '', pendingRefresh = false, draftName = '', editingGroupId = null;
-  const memberDrafts = new Map(), metadataDrafts = new Map();
+  const memberDrafts = new Map(), metadataDrafts = new Map(), launching = new Set();
+  let resetRemoval = () => {};
   const palette = { mint: '#91d3bc', lavender: '#c2b6d7', blue: '#91bdf0', sand: '#d8bd8b', rose: '#d3a2be' };
   const create = document.createElement('button'); create.type = 'button'; create.disabled = true; create.textContent = t('Создать группу');
   create.onclick = () => { if (busy) return; editingGroupId = null; panel.prepend(box); draw(); window.AgentLimitsPanels.open(box, create); };
@@ -14,6 +15,7 @@ window.AgentLimitsGroups = function ({ panel, commands, rpc, t, accounts, change
   const node = (tag, text) => { const e = document.createElement(tag); if (text) e.textContent = text; return e; };
   async function mutate(method, params) {
     if (busy) return;
+    const removalDialog = method === 'group.remove' ? box.closest('dialog[open]') : null;
     busy = true; surface.setAttribute('aria-busy', 'true');
     for (const control of body.querySelectorAll('input,select,button')) control.disabled = true;
     try {
@@ -21,6 +23,7 @@ window.AgentLimitsGroups = function ({ panel, commands, rpc, t, accounts, change
       if (method === 'group.add') draftName = '';
       if (method === 'group.remove' || (method === 'group.update' && params.accountIds !== undefined)) memberDrafts.delete(params.groupId);
       if (method === 'group.remove' || (method === 'group.update' && params.name !== undefined)) metadataDrafts.delete(params.groupId);
+      if (method === 'group.remove' && editingGroupId === params.groupId && box.closest('dialog[open]') === removalDialog) removalDialog?.close();
       await refresh(); await changed();
     }
     catch { report(); }
@@ -29,6 +32,7 @@ window.AgentLimitsGroups = function ({ panel, commands, rpc, t, accounts, change
   function button(text, fn) { const b = node('button', text); b.type = 'button'; b.onclick = fn; return b; }
   function draw() {
     if (!state) return;
+    resetRemoval();
     queueMicrotask(() => { if (busy) for (const control of body.querySelectorAll('input,select,button')) control.disabled = true; });
     const editing = body.querySelector('input[aria-label]');
     const focused = editing && document.activeElement === editing;
@@ -92,10 +96,22 @@ window.AgentLimitsGroups = function ({ panel, commands, rpc, t, accounts, change
       void mutate('group.update', { groupId: group.id, accountIds: ids, expectedAccountIds });
     }));
     body.append(button(t('Отменить изменения'), () => { memberDrafts.delete(group.id); metadataDrafts.delete(group.id); draw(); box.open = false; }));
-    body.append(button(t('Удалить группу'), () => {
-      const confirm = button(t('Подтвердить удаление группы'), () => void mutate('group.remove', { groupId: group.id, confirmed: true }));
-      const cancel = button(t('Отмена'), draw); body.append(confirm, cancel);
-    }));
+    let armedAt = null;
+    const remove = button(t('Удалить группу'), event => {
+      if (busy || !box.open || editingGroupId !== group.id || !remove.isConnected || event.detail > 1) return;
+      if (armedAt === null) {
+        armedAt = performance.now(); remove.textContent = t('Подтвердить удаление группы');
+        remove.setAttribute('aria-pressed', 'true'); return;
+      }
+      // A quick second activation is still the first gesture, not a deletion decision.
+      if (performance.now() - armedAt < 600) return;
+      void mutate('group.remove', { groupId: group.id, confirmed: true });
+    });
+    remove.addEventListener('keydown', event => {
+      if (event.repeat && ['Enter', ' '].includes(event.key)) event.preventDefault();
+    });
+    resetRemoval = () => { armedAt = null; remove.textContent = t('Удалить группу'); remove.setAttribute('aria-pressed', 'false'); };
+    resetRemoval(); body.append(remove);
   }
   async function refresh() {
     let next;
@@ -113,8 +129,8 @@ window.AgentLimitsGroups = function ({ panel, commands, rpc, t, accounts, change
     draw(); redraw();
   }
   box.addEventListener('focusout', () => { setTimeout(reconcile, 0); });
-  document.addEventListener('agent-limits-panel-close', () => { reconcile(); redraw(); });
-  box.addEventListener('toggle', () => { if (box.open) void refresh().catch(report); else reconcile(); });
+  document.addEventListener('agent-limits-panel-close', () => { resetRemoval(); reconcile(); redraw(); });
+  box.addEventListener('toggle', () => { if (box.open) void refresh().catch(report); else { resetRemoval(); reconcile(); } });
   let drag = null;
   function cancelDrag() {
     if (!drag) return;
@@ -144,7 +160,7 @@ window.AgentLimitsGroups = function ({ panel, commands, rpc, t, accounts, change
       const handle = grip.contains(event.target) ? grip : card;
       if (handle === grip) { event.preventDefault(); grip.focus({ preventScroll: true }); grip.setPointerCapture(event.pointerId); }
       drag = { accountId: row.id, sourceGroupId: group?.id || null, instance: card.dataset.instance,
-        pointerId: event.pointerId, grip: handle, card, moved: false, x: event.clientX, y: event.clientY, point: [event.clientX, event.clientY], target: null, geometry: boardGeometry(),
+        pointerId: event.pointerId, grip: handle, card, rect: card.getBoundingClientRect(), moved: false, x: event.clientX, y: event.clientY, point: [event.clientX, event.clientY], target: null, geometry: boardGeometry(),
         expectedState: JSON.stringify(state), expectedCells: { ...boardCells }, columns };
     };
     card.onpointermove = event => {
@@ -155,6 +171,8 @@ window.AgentLimitsGroups = function ({ panel, commands, rpc, t, accounts, change
       event.preventDefault(); drag.moved = true; card.dataset.dragging = '';
       if (!drag.grip.hasPointerCapture(event.pointerId)) drag.grip.setPointerCapture(event.pointerId);
       const origin = drag.expectedCells[drag.instance];
+      // The card, not the grab point, crosses a cell boundary. Keep short exits in place.
+      const vacant = vacantTarget(event.clientX - drag.x, event.clientY - drag.y);
       const hits = [...surface.querySelectorAll('.account[data-cell]')].filter(card => card.dataset.instance !== drag.instance).map(candidate => {
         const rect = candidate.getBoundingClientRect();
         const x = Math.max(rect.left - event.clientX, 0, event.clientX - rect.right);
@@ -185,18 +203,19 @@ window.AgentLimitsGroups = function ({ panel, commands, rpc, t, accounts, change
         candidate.dataset.snapLabel = drag.sourceGroupId ? t('Отсоединить от группы') : t('Присоединить к группе');
         showSnap(cell, drag.sourceGroupId ? 'detach' : 'attach'); return;
       }
-      const rect=surface.getBoundingClientRect(), metrics=cellMetrics();
-      if (!metrics || event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top) return;
-      const localWidth=parseFloat(getComputedStyle(surface).width), scale=rect.width/localWidth;
-      const x=Math.floor((event.clientX-rect.left)/scale/(metrics.width+metrics.gapX));
-      const y=Math.floor((event.clientY-rect.top)/scale/(metrics.height+metrics.gapY)), cell=y*columns+x;
-      if (x>=columns || cell>4095 || cell===origin || Object.values(drag.expectedCells).includes(cell)) return;
-      drag.target={cell}; showSnap(cell,drag.sourceGroupId?'detach':'move');
+      if (drag.sourceGroupId && vacant) {
+        const cell = vacant.short ? origin : vacant.cell;
+        drag.target = { cell }; showSnap(cell, cell === origin ? 'detach' : 'detach-move'); return;
+      }
+      if (vacant && !vacant.short) {
+        drag.target={cell:vacant.cell}; showSnap(vacant.cell,'move');
+      }
     };
     card.onpointerup = event => {
       if (!drag || drag.pointerId !== event.pointerId) return;
       measureBoard(); if (!drag) return;
-      if (Math.hypot(event.clientX - drag.point[0], event.clientY - drag.point[1]) > .5) { cancelDrag(); return; }
+      if (Math.hypot(event.clientX - drag.point[0], event.clientY - drag.point[1]) > .5) card.onpointermove(event);
+      if (!drag) return;
       const params = drag.target && drag.columns === columns ? { accountId: drag.accountId, sourceGroupId: drag.sourceGroupId,
         expectedState: drag.expectedState, expectedCells: drag.expectedCells, columns: drag.columns, ...drag.target } : null;
       const moved = drag.moved; clearSnap(); drag = null; delete card.dataset.dragging;
@@ -214,6 +233,27 @@ window.AgentLimitsGroups = function ({ panel, commands, rpc, t, accounts, change
     // Drawing and snap overlays use local CSS pixels, not ancestor-scaled client rectangles.
     return { width:parseFloat(cardStyle.width), height:parseFloat(cardStyle.height),
       gapX:parseFloat(style.columnGap)||0, gapY:parseFloat(style.rowGap)||0 };
+  }
+  function vacantTarget(dx, dy) {
+    const metrics = cellMetrics(); if (!metrics) return null;
+    const bounds = surface.getBoundingClientRect(), scale = bounds.width / parseFloat(getComputedStyle(surface).width);
+    const left = (drag.rect.left + dx - bounds.left) / scale, top = (drag.rect.top + dy - bounds.top) / scale;
+    const pitchX = metrics.width + metrics.gapX, pitchY = metrics.height + metrics.gapY;
+    const origin = drag.expectedCells[drag.instance], occupied = new Set(Object.values(drag.expectedCells));
+    const horizontal = Math.abs(dx) / metrics.width >= Math.abs(dy) / metrics.height;
+    const choices = [];
+    for (let y = Math.max(0, Math.floor(top / pitchY)); y <= Math.floor((top + metrics.height) / pitchY); y++) {
+      for (let x = Math.max(0, Math.floor(left / pitchX)); x <= Math.min(columns - 1, Math.floor((left + metrics.width) / pitchX)); x++) {
+        const cell = y * columns + x;
+        if (cell === origin || cell > 4095 || occupied.has(cell)) continue;
+        const overlapX = Math.max(0, Math.min(left + metrics.width, x * pitchX + metrics.width) - Math.max(left, x * pitchX));
+        const overlapY = Math.max(0, Math.min(top + metrics.height, y * pitchY + metrics.height) - Math.max(top, y * pitchY));
+        // Native pointer coordinates are quantized at a scaled iframe boundary (one CSS pixel).
+        if (overlapX > 1e-6 && overlapY > 1e-6) choices.push({ cell, area: overlapX * overlapY,
+          short: horizontal ? overlapX <= metrics.width * .25 + 1 : overlapY <= metrics.height * .25 + 1 });
+      }
+    }
+    return choices.sort((a,b) => b.area-a.area || a.cell-b.cell)[0] || null;
   }
   function showSnap(cell, mode) {
     const metrics=cellMetrics(); if (!metrics) return;
@@ -265,11 +305,11 @@ window.AgentLimitsGroups = function ({ panel, commands, rpc, t, accounts, change
       if (container) {
         const row = Math.min(...slots.map(cell => Math.floor(cell / columns)));
         const anchor = cards.filter(c => c.dataset.sourceGroupId === group.id && Math.floor(Number(c.dataset.cell) / columns) === row)
-          .sort((a,b) => Number(b.dataset.cell) - Number(a.dataset.cell))[0];
+          .sort((a,b) => Number(a.dataset.cell) - Number(b.dataset.cell))[0];
         const bounds = surface.getBoundingClientRect(), rect = anchor.getBoundingClientRect();
-        const scale = bounds.width / parseFloat(getComputedStyle(surface).width), width = Math.min(228, rect.width / scale);
+        const scale = bounds.width / parseFloat(getComputedStyle(surface).width), width = rect.width / scale + 18;
         container.dataset.region = 'true';
-        Object.assign(container.style, {left:`${(rect.right-bounds.left)/scale-width}px`,top:`${(rect.top-bounds.top)/scale-24}px`,width:`${width}px`});
+        Object.assign(container.style, {left:`${(rect.left-bounds.left)/scale-9}px`,top:`${(rect.top-bounds.top)/scale-32}px`,width:`${width}px`});
         if (container.parentElement !== surface) {
           const focused = container.contains(document.activeElement) ? document.activeElement : null;
           const selection = focused && typeof focused.setSelectionRange === 'function' && focused.selectionStart !== null ? [focused.selectionStart, focused.selectionEnd] : null;
@@ -279,6 +319,7 @@ window.AgentLimitsGroups = function ({ panel, commands, rpc, t, accounts, change
       }
       const path = document.createElementNS(svg.namespaceURI, 'path');
       path.classList.add('region-contour'); path.dataset.regionGroupId = group.id;
+      path.dataset.selected = String(state.selected === group.id);
       path.dataset.edges = JSON.stringify(edges);
       path.setAttribute('d', board.contours(slots, columns, metrics.width, metrics.height, metrics.gapX, metrics.gapY).join(' '));
       const color=palette[group.color || 'mint'];
@@ -303,6 +344,16 @@ window.AgentLimitsGroups = function ({ panel, commands, rpc, t, accounts, change
       const choose = button(t(current.selected === group.id ? 'Группа выбрана' : 'Выбрать группу'), () => void mutate('group.select', { groupId: group.id }));
       choose.setAttribute('aria-label', choose.textContent);
       choose.setAttribute('aria-pressed', String(current.selected === group.id)); header.append(choose);
+      if (launch) {
+        const terminal = button(t('Терминал'), async event => {
+          if (launching.has(group.id) || event.detail > 1) return;
+          launching.add(group.id); terminal.disabled = true;
+          try { await launch(group.id); } catch { report(); }
+          finally { launching.delete(group.id); terminal.disabled = false; }
+        });
+        terminal.className = 'group-terminal'; terminal.disabled = launching.has(group.id) || !group.accountIds.length;
+        terminal.setAttribute('aria-label', t('Терминал')); header.append(terminal);
+      }
       const edit = () => { if (busy) return; editingGroupId = group.id; draw(); container.append(box); window.AgentLimitsPanels.open(box, document.activeElement); };
       const rename = () => { edit(); const input = body.querySelector('[aria-label="'+t('Новое название группы')+'"]'); input?.focus({preventScroll:true}); input?.select(); };
       const title = header.querySelector('h2'); title.tabIndex = 0; title.ondblclick = rename; title.onkeydown = event => { if (event.key === 'F2' || event.key === 'Enter') { event.preventDefault(); rename(); } };

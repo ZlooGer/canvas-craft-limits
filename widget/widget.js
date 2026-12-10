@@ -143,6 +143,7 @@ let removing = false;
 let updateTerminalPreview = () => {};
 const groupControls = !craft || codex ? window.AgentLimitsGroups({
   panel, commands, rpc, t, accounts: () => last.accounts, changed: () => sync('usage.get'), redraw: () => draw(last),
+  launch: !craft && !codex ? groupId => rpc('terminal.launch', {groupId}) : null,
   report: () => { void recordError(source, '', 'action'); action.textContent = t("Не удалось выполнить действие. Проверьте разрешение нативного сервиса."); },
 }) : null;
 const relayPanels = new Map();
