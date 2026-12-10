@@ -1,6 +1,8 @@
+import {createCoordinator} from './coordinator.mjs';
 import { spawn } from 'node:child_process';
 import { createGroups } from './groups.mjs';
 import { createHermesLaunch } from './hermes-launch.mjs';
+import { createTasks } from './tasks.mjs';
 import { randomUUID } from 'node:crypto';
 import { realpathSync } from 'node:fs';
 import { readFile, readdir, stat } from 'node:fs/promises';
@@ -423,7 +425,7 @@ function serve() {
   const feed = createFeed(cli.read, Date.now, configuredModel);
   const input = createInterface({ input: process.stdin });
   let initialized = false;
-  let groups = null, launcher = null;
+  let groups = null, launcher = null, coordinator = null;
   const hostRequests = new Map();
   let closed = false;
   let credits = null;
@@ -463,14 +465,15 @@ function serve() {
     for (const pending of hostRequests.values()) { clearTimeout(pending.timer); pending.reject(new Error('Host closed')); }
     hostRequests.clear();
     loginChild?.kill();
+    coordinator?.close();
     cli.stop();
     input.close();
     process.stdin.pause();
   }
   const send = value => process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', ...value })}\n`);
-  const host = (method, params) => new Promise((resolve, reject) => {
+  const host = (method, params, timeoutMs = 15000) => new Promise((resolve, reject) => {
     const id = `hermes-${randomUUID()}`;
-    const timer = setTimeout(() => { hostRequests.delete(id); reject(new Error('Host request unconfirmed')); }, 15000);
+    const timer = setTimeout(() => { hostRequests.delete(id); reject(new Error('Host request unconfirmed')); }, timeoutMs);
     hostRequests.set(id, {resolve,reject,timer}); send({id,method,params});
   });
   input.on('line', line => {
@@ -491,8 +494,12 @@ function serve() {
           if (!orderKnown || orderPending) throw new Error('Account inventory unavailable');
           return [...order.keys()];
         });
+        const tasks=createTasks({file:join(request.params.dataDir,'hermes-tasks.json'),groups});
         launcher = createHermesLaunch({root:join(request.params.dataDir,'hermes-launches'),
-          authority:join(hermesHome(),'auth.json'),groups,host,executable:join(localAppData(),'hermes','bin','hermes.exe')});
+          authority:join(hermesHome(),'auth.json'),groups,tasks,host,executable:join(localAppData(),'hermes','bin','hermes.exe')});
+        launcher.tasks=tasks;
+        coordinator=createCoordinator({root:join(request.params.dataDir,'hermes-launches'),tasks,groups,launcher,host:(method,params)=>host(method,params,65000)});
+        void coordinator.start().catch(()=>process.stderr.write('Plugin coordinator endpoint unavailable\n'));
       }
       return;
     }
@@ -500,6 +507,18 @@ function serve() {
     if (!Number.isSafeInteger(request.id)) return;
     const { id, method, params } = request;
     if (!initialized) return send({ id, error: { code: -32000, message: 'Service not initialized' } });
+    if(method==='canvastty.launch.prepare'){
+      void Promise.resolve().then(()=>launcher.contribute(params)).then(result=>send({id,result}),()=>send({id,result:{refuse:{reason:'Task/group launch is not owner-approved or its trusted context is invalid.'}}}));return;
+    }
+    if(method==='coordinator.launch'){
+      void Promise.resolve().then(async()=>{if(!coordinator)throw new Error('Coordinator unavailable');await coordinator.start();return launcher.launchCoordinator(params);})
+        .then(result=>send({id,result}),()=>send({id,error:{code:-32000,message:'Запуск координатора плагина не подтверждён; автоматического повтора нет.'}}));return;
+    }
+    // This stdin is the host service channel. The MCP relay has no owner mutation method.
+    if(method==='task.list'||method==='task.approve'){
+      const run=method==='task.list'?coordinator.snapshot():launcher.tasks.owner(method,params);
+      void run.then(result=>send({id,result}),()=>send({id,error:{code:-32000,message:'Owner task assignment refused'}}));return;
+    }
     if (method === 'terminal.launch' || (typeof method === 'string' && method.startsWith('canvastty.environment.'))) {
       if (!launcher) return send({id,error:{code:-32000,message:'Group launcher unavailable'}});
       const run = method === 'terminal.launch' ? launcher.launch(params) : launcher.environment(method.slice('canvastty.environment.'.length),params);

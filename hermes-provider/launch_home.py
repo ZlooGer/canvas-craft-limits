@@ -81,6 +81,12 @@ def prepare(root, group, authority, model=MODEL):
     # JSON is a YAML subset; this new private config never merges the user's original config.
     (home/'config.yaml').write_text(json.dumps(config,ensure_ascii=False,indent=2),encoding='utf-8')
     (home/'.env').write_text('',encoding='utf-8')
+    (home/'SOUL.md').write_text(
+        'You are Hermes in the native CanvasTTY workflow. Your fixed battery/group is '+chosen.group_id+'.\n'
+        'Use only owner-approved task IDs and revisions from the typed task service. The live task store, not this instruction snapshot, is authoritative.\n'
+        'A group flag permits only NEW assignments; disabling it does not stop current tasks or manual terminals.\n'
+        'On exhaustion WAIT for the SAME group reset. Never copy or rename the same work onto another battery, create replacement workers there, or change task bindings without the owner. Report the blocked state.\n'
+        'Use the typed managed relay, not raw spawn/send or terminal commands to evade task assignments. These are behavioral instructions, not semantic or same-user OS isolation.\n',encoding='utf-8')
     return {'home':str(home),'provider':chosen.provider_id,'accountId':chosen.account_id,'groupId':chosen.group_id}
 
 

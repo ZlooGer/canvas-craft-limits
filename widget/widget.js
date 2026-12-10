@@ -143,7 +143,9 @@ let removing = false;
 let updateTerminalPreview = () => {};
 const groupControls = !craft || codex ? window.AgentLimitsGroups({
   panel, commands, rpc, t, accounts: () => last.accounts, changed: () => sync('usage.get'), redraw: () => draw(last),
+  inventoryReady: () => craft || codex || (last.orderKnown === true && !last.orderPending),
   launch: !craft && !codex ? groupId => rpc('terminal.launch', {groupId}) : null,
+  coordinate: !craft && !codex ? groupId => rpc('coordinator.launch', {groupId}) : null,
   report: () => { void recordError(source, '', 'action'); action.textContent = t("Не удалось выполнить действие. Проверьте разрешение нативного сервиса."); },
 }) : null;
 const relayPanels = new Map();

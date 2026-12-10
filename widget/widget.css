@@ -404,3 +404,14 @@ button:disabled { cursor: not-allowed; }
   .toolbar button { white-space: normal; }
   .panel-actions > [data-field="add"] { white-space: normal; }
 }
+
+/* Text actions keep their measured width; icon actions remain compact. */
+.account-group[data-region] .group-heading .group-terminal { width: auto; min-width: 4.5rem; padding: 0 .4rem; white-space: nowrap; }
+.account-group[data-region] .group-heading h2 { flex: 1 1 auto; }
+.group-orchestration { width: 100%; padding: .65rem .75rem; border: 1px solid var(--border); border-radius: .6rem; }
+.group-orchestration > summary { cursor: pointer; font-weight: 650; font-size: .86rem; }
+.group-orchestration[open] { display: grid; gap: .75rem; }
+.group-orchestration p { margin: 0; color: var(--muted); font-size: .82rem; line-height: 1.5; }
+.group-field { display: grid; gap: .35rem; min-width: 0; font-size: .82rem; color: var(--muted); }
+.account-groups .group-field textarea { width: 100%; min-height: 6rem; padding: .6rem; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: .5rem; resize: vertical; }
+.group-orchestration > button { white-space: normal; }

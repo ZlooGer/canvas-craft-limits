@@ -1,0 +1,2 @@
+export const tools=['task_list','task_dispatch','task_status','task_cancel','task_observe','task_result'];
+export const definitions=()=>tools.map(name=>({name,description:name==='task_dispatch'?'Dispatch an owner-approved task on its fixed group only. Never copy or move it to another group.':name.replaceAll('_',' '),inputSchema:name==='task_list'?{type:'object',properties:{},additionalProperties:false}:{type:'object',properties:{taskId:{type:'string'},revision:{type:'integer'}},required:['taskId','revision'],additionalProperties:false}}));

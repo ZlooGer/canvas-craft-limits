@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { createGroups } from './groups.mjs';
+import { createTasks } from './tasks.mjs';
+import { createHermesLaunch } from './hermes-launch.mjs';
 import { createStockRelay } from './stock-relay.mjs';
 import { createProcessControl } from './process-control.mjs';
 import { launchTerminal } from './terminal.mjs';
@@ -454,7 +456,7 @@ async function nativeLogout(id, home) {
 
 function serve() {
   const input = createInterface({ input: process.stdin });
-  let pool = null, relay = null, interval = null, relayTimer = null, closed = false, startingRelay = false, relayError = null;
+  let pool = null, relay = null, interval = null, relayTimer = null, closed = false, startingRelay = false, relayError = null, hermesLaunch = null;
   const control = createProcessControl(process.env.AGENT_LIMITS_JOB_EXECUTABLE ? { executable: process.env.AGENT_LIMITS_JOB_EXECUTABLE } : {});
   const requests = new Map();
   const send = message => { if (!closed) process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`); };
@@ -486,6 +488,11 @@ function serve() {
       if (pool || closed || request.params?.apiVersion !== 2 || request.params.serviceId !== 'codex-usage' ||
           typeof request.params.dataDir !== 'string' || !isAbsolute(request.params.dataDir)) return;
       try {
+        // The installed SDK selects ONE launch contributor per plugin; retain Codex's live pool owner.
+        const data=request.params.dataDir,local=process.env.LOCALAPPDATA||join(homedir(),'AppData','Local');
+        const groups=createGroups(join(data,'hermes-groups.json'),async()=>{throw failure();});
+        hermesLaunch=createHermesLaunch({root:join(data,'hermes-launches'),authority:join(process.env.HERMES_HOME||join(local,'hermes'),'auth.json'),
+          groups,tasks:createTasks({file:join(data,'hermes-tasks.json'),groups}),host,executable:join(local,'hermes','bin','hermes.exe')});
         pool = createCodexPool({ root: join(request.params.dataDir, 'codex-pool'), defaultHome: process.env.CODEX_HOME || join(homedir(), '.codex'), control });
         relay = createStockRelay({ root: join(request.params.dataDir, 'codex-relay'), host, control,
           inventory: async () => {
@@ -510,6 +517,18 @@ function serve() {
     if (!Number.isSafeInteger(request.id)) return;
     try {
       if (!pool || closed) throw failure();
+      if(request.method==='canvastty.launch.prepare'&&request.params?.provider==='hermes'){
+        const context=request.params,options={...context.options};delete options.accountId;
+        if(typeof options.taskId==='string'&&options.taskId.startsWith('coord-')&&context.role!=='agent'){send({id:request.id,result:{refuse:{reason:'Plugin coordinator tickets require an ordinary Hermes card.'}}});return;}
+        try{send({id:request.id,result:await hermesLaunch.contribute({...context,options})});}
+        catch{send({id:request.id,result:{refuse:{reason:'Hermes task/battery launch is not owner-approved.'}}});}return;
+      }
+      if(request.method==='canvastty.launch.options'&&request.params?.provider==='hermes'){
+        send({id:request.id,result:{groupId:[]}});return;
+      }
+      if(request.method==='canvastty.launch.prepare'&&request.params?.parentSessionId){
+        send({id:request.id,result:{refuse:{reason:'Codex launch options remain owner-only.'}}});return;
+      }
       if (request.method === 'terminal.launch') { send({ id: request.id, result: await launchTerminal(pool, host, request.params) }); return; }
       if (request.method === 'relay.start') {
         if (startingRelay) throw failure();

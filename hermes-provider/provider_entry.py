@@ -47,7 +47,7 @@ class GroupProfile(ProviderProfile):
             # The stock async adapter preserves this guarded sync transport.
             class GroupClient(CodexAuxiliaryClient):
                 def __getattr__(self,name):return getattr(self._real_client,name)
-            return GroupClient(make_client(source),snapshot['model'])
+            return GroupClient(make_client(source,task=snapshot.get('task')),snapshot['model'])
         except Exception:
             # Native factories swallow raised exceptions into standard clients.
             return DeniedClient()

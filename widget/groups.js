@@ -1,5 +1,5 @@
 'use strict';
-window.AgentLimitsGroups = function ({ panel, commands, rpc, t, accounts, changed, redraw, report, launch = null }) {
+window.AgentLimitsGroups = function ({ panel, commands, rpc, t, accounts, changed, redraw, report, launch = null, coordinate = null, inventoryReady = () => true }) {
   const box = document.createElement('details');
   box.className = 'account-groups';
   const summary = document.createElement('summary'); summary.textContent = t('Группы аккаунтов');
@@ -7,6 +7,7 @@ window.AgentLimitsGroups = function ({ panel, commands, rpc, t, accounts, change
   window.AgentLimitsPanels.bind(box);
   let state = null, busy = false, rendered = '', signature = '', pendingRefresh = false, draftName = '', editingGroupId = null;
   const memberDrafts = new Map(), metadataDrafts = new Map(), launching = new Set();
+  const taskDrafts = new Map(); let taskState = {sessions:[],tasks:[]};
   let resetRemoval = () => {};
   const palette = { mint: '#91d3bc', lavender: '#c2b6d7', blue: '#91bdf0', sand: '#d8bd8b', rose: '#d3a2be' };
   const create = document.createElement('button'); create.type = 'button'; create.disabled = true; create.textContent = t('Создать группу');
@@ -53,6 +54,48 @@ window.AgentLimitsGroups = function ({ panel, commands, rpc, t, accounts, change
     const group = state.groups.find(g => g.id === editingGroupId);
     if (!group) return;
     body.append(node('h3', group.name));
+    if (launch) {
+      const advanced = node('details'); advanced.className = 'group-orchestration';
+      advanced.append(node('summary', 'Координатор и задачи')); body.append(advanced);
+      if (coordinate) {
+        const start = button('Запустить координатор на этой группе', async () => {
+          if (launching.has(group.id)) return; launching.add(group.id); start.disabled = true;
+          try { await coordinate(group.id); } catch { report(); }
+          finally { launching.delete(group.id); start.disabled = false; }
+        });
+        start.className = 'group-coordinator'; start.disabled = !group.accountIds.length;
+        advanced.append(node('p', 'Координатор плагина работает на аккаунтах этой группы и управляет согласованными задачами. Встроенную роль CanvasTTY выбирать не нужно.'), start,
+          button('Обновить список координаторов', async () => { try { await refresh(); draw(); } catch { report(); } }));
+      }
+      const permission = node('input'); permission.type = 'checkbox'; permission.checked = group.allowNewTasks === true;
+      permission.setAttribute('aria-label', 'Разрешить НОВЫЕ задачи оркестратора');
+      permission.onchange = () => void mutate('group.update', { groupId: group.id, allowNewTasks: permission.checked });
+      const label = node('label'); label.append(permission, document.createTextNode('Разрешить НОВЫЕ задачи оркестратора'));
+      advanced.append(label, node('p', 'Выключение не останавливает текущую работу и не запрещает ручной Терминал.'));
+      advanced.append(node('h3', 'Согласование владельцем: задача → батарейка'));
+      const taskDraft=taskDrafts.get(group.id)||{taskId:'',prompt:'',sessionId:taskState.sessions[0]?.sessionId||'',cwd:taskState.sessions[0]?.cwd||''};
+      const sessions=node('select');sessions.setAttribute('aria-label','Оркестратор задачи');
+      for(const session of taskState.sessions){const option=node('option',session.label || session.sessionId+' · своя группа '+session.groupId);option.value=session.sessionId;sessions.append(option);}
+      sessions.value=taskDraft.sessionId;sessions.onchange=()=>{taskDraft.sessionId=sessions.value;taskDrafts.set(group.id,taskDraft);};
+      const taskId=node('input');taskId.maxLength=80;taskId.setAttribute('aria-label','ID согласованной задачи');taskId.value=taskDraft.taskId;
+      const prompt=node('textarea');prompt.maxLength=8192;prompt.setAttribute('aria-label','Задача владельца');prompt.value=taskDraft.prompt;
+      const cwd=node('input');cwd.setAttribute('aria-label','Рабочая папка задачи');cwd.value=taskDraft.cwd;
+      for(const [input,key] of [[taskId,'taskId'],[prompt,'prompt'],[cwd,'cwd']])input.oninput=()=>{taskDraft[key]=input.value;taskDrafts.set(group.id,taskDraft);};
+      const approve=button('Владелец: согласовать задачу на этой батарейке',()=>void mutate('task.approve',{
+        taskId:taskDraft.taskId,sessionId:taskDraft.sessionId,groupId:group.id,prompt:taskDraft.prompt,cwd:taskDraft.cwd,
+        ...(taskState.tasks.find(t=>t.taskId===taskDraft.taskId)?{expectedRevision:taskState.tasks.find(t=>t.taskId===taskDraft.taskId).revision}:{})
+      }));
+      approve.disabled=!taskState.sessions.length||group.allowNewTasks!==true;
+      const field = (text, control) => { const label = node('label'); label.className = 'group-field'; label.append(node('span', text), control); return label; };
+      if (!taskState.sessions.length) {
+        const empty = node('option', 'Нет запущенного координатора'); empty.value = ''; sessions.append(empty);
+        advanced.append(node('p', 'Сначала запустите координатор кнопкой выше. Обычный «Терминал» остаётся отдельным агентом.'));
+      }
+      for (const control of [sessions, taskId, prompt, cwd]) control.disabled = !taskState.sessions.length;
+      taskId.placeholder = 'Например: task-1'; prompt.placeholder = 'Что нужно сделать'; cwd.placeholder = 'Полный путь к рабочей папке';
+      advanced.append(field('Оркестратор задачи', sessions), field('ID согласованной задачи', taskId), field('Задача владельца', prompt), field('Рабочая папка задачи', cwd), approve);
+      for(const task of taskState.tasks.filter(t=>t.groupId===group.id))advanced.append(node('p',`${task.taskId} · ${task.state} · r${task.revision}`));
+    }
     const metadata = metadataDrafts.get(group.id) ?? { name: group.name, color: group.color || 'mint', orientation: group.orientation || '' };
     const rename = node('input'); rename.maxLength = 60; rename.value = metadata.name;
     rename.setAttribute('aria-label', t('Новое название группы'));
@@ -115,11 +158,12 @@ window.AgentLimitsGroups = function ({ panel, commands, rpc, t, accounts, change
   }
   async function refresh() {
     let next;
-    try { next = await rpc('group.get', { board: true }); }
+    try { next = inventoryReady() ? await rpc('group.get', { board: true }) : await rpc('group.get'); }
     catch { next = await rpc('group.get'); } // Inventory may be pending; retain the legacy groups read-only.
     if (!next || !Array.isArray(next.groups)) throw new Error('Invalid group response');
     state = next; create.disabled = false;
-    signature = JSON.stringify([next, accounts().map(row => [row.id, row.name, row.email, row.label])]);
+    if(launch){try{const tasks=await rpc('task.list');if(Array.isArray(tasks?.sessions)&&Array.isArray(tasks?.tasks))taskState=tasks;}catch{taskState={sessions:[],tasks:[]};}}
+    signature = JSON.stringify([next, taskState, accounts().map(row => [row.id, row.name, row.email, row.label])]);
     if (signature !== rendered) pendingRefresh = true;
     reconcile();
   }

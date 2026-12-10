@@ -15,6 +15,7 @@ function validate(state) {
         group.accountIds.some(id => typeof id !== 'string' || !/^[a-zA-Z0-9-]{1,64}$/.test(id)) ||
         (group.color !== undefined && !['mint', 'lavender', 'blue', 'sand', 'rose'].includes(group.color)) ||
         (group.orientation !== undefined && !['horizontal', 'vertical'].includes(group.orientation)) ||
+        (group.allowNewTasks !== undefined && typeof group.allowNewTasks !== 'boolean') ||
         !(group.active === null || group.accountIds.includes(group.active))) throw invalid();
     ids.add(group.id); names.add(group.name);
   }
@@ -174,6 +175,7 @@ export function createGroups(file, inventory) {
             group.accountIds = [...params.accountIds];
             if (!group.accountIds.includes(group.active)) group.active = null;
           }
+          if (params.allowNewTasks !== undefined) group.allowNewTasks = params.allowNewTasks;
           if (params.active !== undefined) group.active = params.active;
         } else if (method === 'group.remove') {
           if (params.confirmed !== true) throw invalid();

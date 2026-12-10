@@ -1,5 +1,12 @@
 # Agent Limits for CanvasTTY
 
+## Review candidate update: plugin-owned coordinator (December 10, 2026)
+
+Adds an ordinary group-bound Hermes coordinator, owner-approved worker tasks, typed MCP operations, durable same-worker WAIT/resume and task-bound SQLite result reading. It does not use CanvasTTY's native orchestrator role or expose raw host control to the model. Includes previous browser-optional launch, readable Terminal action, pending-inventory and narrowly scoped owned-hook approval fixes, plus the long-Unicode-result buffer fix.
+
+Not a stable release: the owner still sees the previous orchestration form without the coordinator launch button; task fields are disabled without an active coordinator. Live UI activation and acceptance remain unresolved despite renewed native service trust. Offline checks do not close this finding. The machine-qualified bridge contract is intentionally excluded; a non-executable example is included. See [docs/PLUGIN-COORDINATOR.md](docs/PLUGIN-COORDINATOR.md). This PR does not update main.
+
+
 ## Hermes group terminals — December 10, 2026 update
 
 The group-header Terminal button starts the installed interactive Hermes with frozen group membership. Later UI selection does not rebind running terminals. A transport gate checks account ownership before physical sends; quota rotation stays within the launch snapshot and exhaustion refuses instead of falling back to the global pool. Plugin-owned launch settings do not store OAuth token copies.
