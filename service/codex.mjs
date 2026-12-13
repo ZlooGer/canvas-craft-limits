@@ -1,4 +1,5 @@
-import { randomUUID } from 'node:crypto';
+import { randomUUID, createHash } from 'node:crypto';
+import { createProxyService } from './proxy-service.mjs';
 import { createGroups } from './groups.mjs';
 import { createTasks } from './tasks.mjs';
 import { createHermesLaunch } from './hermes-launch.mjs';
@@ -20,6 +21,28 @@ const refusal = () => ({ refuse: { reason: 'Нет доступного акка
 const validUsed = value => Number.isFinite(value) && value >= 0 && value <= 100;
 const validReset = value => Number.isSafeInteger(value) && value > 0 && value < 253402300800000 ? value : null;
 
+const identityHash = email => createHash('sha256').update(email.toLowerCase()).digest('hex');
+const validEmail = email => typeof email === 'string' && email.length <= 254 && /^[^@\s]+@[^@\s]+$/.test(email);
+
+// Only extract the local identity hint. Codex remains the owner of the actual login.
+async function localEmail(folder) {
+  const file = join(folder, 'auth.json');
+  const info = await lstat(file).catch(err => { if (err.code !== 'ENOENT') throw err; });
+  if (!info) return null;
+  if (!info.isFile() || info.isSymbolicLink() || info.size > 1048576) throw failure();
+  const tokens = JSON.parse(await readFile(file, 'utf8')).tokens;
+  const emails = new Set();
+  for (const token of [tokens?.id_token, tokens?.access_token]) {
+    const body = token?.split('.')[1];
+    if (!body) continue;
+    const claims = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
+    const email = claims['https://api.openai.com/profile']?.email || claims.email;
+    if (validEmail(email)) emails.add(email.toLowerCase());
+  }
+  if (emails.size !== 1) throw failure();
+  return [...emails][0];
+}
+
 function validate(state) {
   if (!state || !Array.isArray(state.profiles) || state.profiles.length > 24 ||
       !Number.isSafeInteger(state.next) || state.next < 2 ||
@@ -30,6 +53,7 @@ function validate(state) {
     if (!p || (p.id !== 'default' && (typeof p.id !== 'string' || !UUID.test(p.id))) || ids.has(p.id) ||
         !Number.isSafeInteger(p.number) || p.number < 1 || p.number >= state.next || numbers.has(p.number) ||
         (p.id === 'default' ? p.number !== 1 : p.number === 1) ||
+        (p.routeHash !== undefined && !/^[0-9a-f]{64}$/.test(p.routeHash)) ||
         (p.name !== undefined && (typeof p.name !== 'string' || p.name.length > 60))) throw failure();
     ids.add(p.id); numbers.add(p.number);
   }
@@ -38,14 +62,14 @@ function validate(state) {
   return state;
 }
 
-export function createCodexPool({ root, defaultHome, probe = nativeProbe, logout = nativeLogout, login = nativeLogin, now = Date.now, control = null }) {
+export function createCodexPool({ root, defaultHome, probe = nativeProbe, logout = nativeLogout, login = nativeLogin, now = Date.now, control = null, routes = null, identify = localEmail }) {
   if (typeof root !== 'string' || typeof defaultHome !== 'string' || !isAbsolute(root) || !isAbsolute(defaultHome)) throw failure();
   const metadata = join(root, 'profiles.json');
   const profilesRoot = join(root, 'profiles');
   const sessionsRoot = join(root, 'sessions');
   const home = id => id === 'default' ? defaultHome : join(profilesRoot, id);
   let state, loading, diskText = null, queue = Promise.resolve(), operations = Promise.resolve(), pending = null, busy = 0;
-  const metrics = new Map();
+  const metrics = new Map(), bindings = new Map();
   const groups = createGroups(join(root, 'groups.json'), async () => (await load()).profiles.map(p => p.id));
   async function selectedGroup(id) {
     const saved = await groups.get();
@@ -132,13 +156,40 @@ export function createCodexPool({ root, defaultHome, probe = nativeProbe, logout
       checkedAt: now(), errorCode: ['timeout', 'missing', 'invalid-response', 'unsupported'].includes(value?.errorCode) ? value.errorCode : status === 'UNKNOWN' || status === 'DEAD' ? 'PROBE_UNAVAILABLE' : null,
     };
   }
+  async function identity(id, folder) {
+    const email = await identify(folder);
+    if (email) return email;
+    const hash = state.profiles.find(p => p.id === id)?.routeHash;
+    if (!hash) throw failure();
+    return routes.emailFor(hash);
+  }
   async function measure(id) {
-    try { return normalize(await probe(id, await safeHome(id))); }
-    catch (error) { return normalize({ status: 'UNKNOWN', errorCode: error?.code === 'CLI_MISSING' ? 'missing' : 'PROBE_UNAVAILABLE' }); }
+    let route, email;
+    try {
+      const folder = await safeHome(id);
+      if (routes?.active()) {
+        email = await identity(id, folder);
+        if (!validEmail(email)) throw failure();
+        route = await routes.route(email);
+      }
+      const result = await probe(id, folder, { route, email });
+      if (result.status === 'SIGNED_OUT') { bindings.delete(id); return normalize(result); }
+      if (email && email.toLowerCase() !== result.email?.toLowerCase()) {
+        bindings.delete(id);
+        if (!result.email && route) return { ...normalize({...result,email}), proxied:true, proxyIssue:true, routeTag:route.tag };
+        throw failure();
+      }
+      bindings.set(id, { email: result.email, revision: route?.revision, checked: !!email });
+      return { ...normalize(result), ...(route ? { routeTag: route.tag, proxied: true, proxyIssue: result.status === 'UNKNOWN' } : {}) };
+    } catch (error) {
+      bindings.delete(id);
+      const value = normalize({ status: 'UNKNOWN', email, errorCode: error?.code === 'CLI_MISSING' ? 'missing' : 'PROBE_UNAVAILABLE' });
+      return routes?.active() ? { ...value, errorCode: 'ROUTE_UNCONFIRMED', proxyIssue: true, routeTag: route?.tag } : value;
+    }
   }
   function snapshot() {
     const accounts = state.profiles.map((p, index) => ({
-      ...normalize(null), checkedAt: null, ...metrics.get(p.id), ...p,
+      ...normalize(null), checkedAt: null, ...metrics.get(p.id), ...p, routeHash: undefined,
       name: p.name ?? null, active: p.id === state.active, position: index + 1,
     }));
     const success = accounts.filter(p => p.status === 'READY' || p.status === 'LIMITED').map(p => p.checkedAt || 0);
@@ -164,10 +215,18 @@ export function createCodexPool({ root, defaultHome, probe = nativeProbe, logout
       }
       await serialized(async current => {
         const measured = new Map(entries);
+        let changed = false;
+        if (routes) for (const profile of current.profiles) {
+          const info = measured.get(profile.id);
+          if (!['READY','LIMITED'].includes(info?.status) || !validEmail(info.email)) continue;
+          const hash = identityHash(info.email);
+          if (profile.routeHash !== hash) { profile.routeHash = hash; changed = true; }
+        }
         if (!current.active || exhausted(measured.get(current.active))) {
           const successor = current.profiles.find(p => ready(measured.get(p.id)));
-          if (successor) { current.active = successor.id; await save(current); }
+          if (successor) { current.active = successor.id; changed = true; }
         }
+        if (changed) await save(current);
         for (const [id, info] of entries) metrics.set(id, info);
       });
     }).finally(() => { pending = null; });
@@ -210,6 +269,11 @@ export function createCodexPool({ root, defaultHome, probe = nativeProbe, logout
         const candidate = requested || (group ? [group.active, ...group.accountIds].find(id => id && group.accountIds.includes(id) && ready(metrics.get(id))) : current.active);
         const id = binding?.accountId ?? candidate;
         if (!id || !current.profiles.some(p => p.id === id) || !ready(metrics.get(id))) return refusal();
+        const savedRoute = bindings.get(id);
+        if (routes && (routes.active() || savedRoute?.revision) &&
+            (!savedRoute?.checked || !ownEnvironment(context.environment))) {
+          return { refuse: { reason: 'Обновите лимиты и откройте терминал из карточки Codex для проверки прокси.' } };
+        }
         const actualHome = await safeHome(id);
         checkDeadline();
         if (binding && binding.home !== actualHome) return refusal();
@@ -258,6 +322,15 @@ export function createCodexPool({ root, defaultHome, probe = nativeProbe, logout
       if (method === 'canvastty.environment.wrap') {
         if (params.provider !== 'codex' || params.env?.CODEX_HOME !== binding.home || typeof params.command !== 'string' || !isAbsolute(params.command) ||
             !Array.isArray(params.args) || !params.args.every(arg => typeof arg === 'string' && !arg.includes('\0'))) throw failure();
+        const saved = bindings.get(binding.accountId);
+        if (routes && (routes.active() || saved?.revision)) {
+          if (!saved?.checked) throw failure();
+          const email = await identity(binding.accountId, binding.home);
+          if (email?.toLowerCase() !== saved.email.toLowerCase()) throw failure();
+          const route = await routes.route(saved.email);
+          if (route?.revision !== saved.revision) throw failure();
+          if (route) params = { ...params, command: route.command, args: [...route.args, params.command, ...params.args] };
+        }
         return managed ? await control.wrap(params) : { command: params.command, args: params.args, env: {} };
       }
       if (method === 'canvastty.environment.release') return null;
@@ -293,8 +366,18 @@ export function createCodexPool({ root, defaultHome, probe = nativeProbe, logout
       }
       const p = selected(next, params?.accountId);
       switch (method) {
+        case 'profile.route': {
+          const email = params.email?.trim();
+          if (!validEmail(email) || !routes?.active() || !await routes.route(email)) throw failure();
+          const existing = await identify(await safeHome(p.id));
+          if (existing && existing.toLowerCase() !== email.toLowerCase()) throw failure();
+          p.routeHash = identityHash(email);
+          metrics.delete(p.id); bindings.delete(p.id);
+          break;
+        }
         case 'profile.login':
-          metrics.delete(p.id);
+          metrics.delete(p.id); bindings.delete(p.id);
+          if (p.routeHash) { delete p.routeHash; await save(next); }
           await login(p.id, await safeHome(p.id));
           return { ok: true };
         case 'profile.rename': {
@@ -326,8 +409,11 @@ export function createCodexPool({ root, defaultHome, probe = nativeProbe, logout
         case 'profile.remove': {
           if (params.confirmed !== true) throw failure();
           metrics.delete(p.id);
-          await logout(p.id, await safeHome(p.id));
-          const signedOut = await measure(p.id);
+          const folder = await safeHome(p.id);
+          const route = routes?.active() ? await routes.route(await identity(p.id, folder)) : null;
+          await logout(p.id, folder, route);
+          const signedOut = await probe(p.id, folder, {route});
+          bindings.delete(p.id);
           if (signedOut.status !== 'SIGNED_OUT') throw failure();
           next.profiles = next.profiles.filter(item => item.id !== p.id);
           if (p.id === 'default') next.defaultRemoved = true;
@@ -382,10 +468,12 @@ function decodeLimits(result) {
   const [weekly, weeklyReset] = window(10080);
   return { fiveHour, fiveHourReset, weekly, weeklyReset };
 }
-async function nativeProbe(id, home) {
+async function nativeProbe(id, home, { route, email: expected } = {}) {
   const exe = await codexExecutable();
   return new Promise(resolve => {
-    const child = spawn(exe, ['app-server', '--listen', 'stdio://'], { env: ownEnv(home), windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
+    const env = ownEnv(home);
+    const args = [...(route ? [...route.args, exe] : []), 'app-server', '--listen', 'stdio://'];
+    const child = spawn(route?.command ?? exe, args, { env, windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
     let settled = false, buffer = '', total = 0, email = null, stage = 1;
     const timer = setTimeout(() => finish({ status: 'UNKNOWN', errorCode: 'timeout' }), 10000);
     function finish(result) {
@@ -393,7 +481,7 @@ async function nativeProbe(id, home) {
       settled = true;
       clearTimeout(timer);
       child.stdin.destroy(); child.stdout.destroy();
-      if (child.exitCode === null) child.kill();
+      if (!route && child.exitCode === null) child.kill();
       resolve({ ...result, email });
     }
     const failed = () => finish({ status: 'UNKNOWN' });
@@ -421,6 +509,7 @@ async function nativeProbe(id, home) {
           if (response.result.account === null) return finish({ status: 'SIGNED_OUT' });
           if (response.result.account?.type !== 'chatgpt') return failed();
           email = response.result.account.email;
+          if (expected && expected.toLowerCase() !== email?.toLowerCase()) return failed();
           stage = 3;
           send({ id: 3, method: 'account/rateLimits/read' });
         } else {
@@ -444,10 +533,10 @@ async function nativeLogin(id, home) {
     child.once('spawn', () => { child.unref(); resolve(); });
   });
 }
-async function nativeLogout(id, home) {
+async function nativeLogout(id, home, route) {
   const exe = await codexExecutable();
   await new Promise((resolve, reject) => {
-    const child = spawn(exe, ['logout'], { env: ownEnv(home), windowsHide: true, stdio: 'ignore' });
+    const child = spawn(route?.command ?? exe, [...(route ? [...route.args, exe] : []), 'logout'], { env: ownEnv(home), windowsHide: true, stdio: 'ignore' });
     const timer = setTimeout(() => { child.kill(); reject(failure()); }, 10000);
     child.once('error', () => { clearTimeout(timer); reject(failure()); });
     child.once('close', code => { clearTimeout(timer); code === 0 ? resolve() : reject(failure()); });
@@ -493,7 +582,9 @@ function serve() {
         const groups=createGroups(join(data,'hermes-groups.json'),async()=>{throw failure();});
         hermesLaunch=createHermesLaunch({root:join(data,'hermes-launches'),authority:join(process.env.HERMES_HOME||join(local,'hermes'),'auth.json'),
           groups,tasks:createTasks({file:join(data,'hermes-tasks.json'),groups}),host,executable:join(local,'hermes','bin','hermes.exe')});
-        pool = createCodexPool({ root: join(request.params.dataDir, 'codex-pool'), defaultHome: process.env.CODEX_HOME || join(homedir(), '.codex'), control });
+        const install = join(local, 'hermes');
+        const routes = createProxyService({ dataDir: data, install, home: process.env.HERMES_HOME || install, known: () => false });
+        pool = createCodexPool({ routes, root: join(request.params.dataDir, 'codex-pool'), defaultHome: process.env.CODEX_HOME || join(homedir(), '.codex'), control });
         relay = createStockRelay({ root: join(request.params.dataDir, 'codex-relay'), host, control,
           inventory: async () => {
             let snapshot = await pool.get();

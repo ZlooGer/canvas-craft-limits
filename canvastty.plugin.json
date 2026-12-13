@@ -2,7 +2,7 @@
   "apiVersion": 2,
   "id": "local.agent-limits",
   "name": "Лимиты Агентов",
-  "version": "2.4.3",
+  "version": "2.5.0",
   "minHostVersion": "2.0.0",
   "description": "Независимые аккаунты и лимиты Hermes, CraftAnything и терминалов Codex. Журнал ошибок.",
   "platforms": [

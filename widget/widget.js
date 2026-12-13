@@ -335,7 +335,7 @@ function proxyPanel(details,row){
     }
     function show(){
       body.replaceChildren();
-      badge.textContent=current.configured?'Назначен':'Без прокси';
+      badge.textContent=current.configured?'Назначен · #'+current.revision.slice(0,8):'Без прокси';
       badge.classList.toggle('proxy-on',current.configured);
       if(!current.configured){edit();return;}
       const host=current.host.includes(':')?'['+current.host+']':current.host;
@@ -640,10 +640,34 @@ function draw(snapshot) {
     if (row.email) email.title = row.email;
     const identity = element('div'); identity.className = 'account-identity'; identity.append(email);
     if (row.active) { const selected = element('small',t('Выбран для новых запусков')); selected.className='account-selected'; identity.append(selected); }
+    const routeLabel=row.routeTag?'Прокси #'+row.routeTag:'Прокси';
+    if(row.proxied||row.proxyIssue){
+      const marker=element('small',row.proxyIssue?routeLabel+' · ?':routeLabel);
+      marker.title=row.proxyIssue?'Подключение не подтверждено. Проверьте профиль и обновите лимиты.':'Прокси аккаунта OpenAI';
+      marker.className='proxy-tag';
+      identity.append(marker);
+    }
     card.append(identity, list);
     const accountMore = element('details'); accountMore.className='account-more';
     accountMore.append(element('summary',t('Настройки аккаунта')));
     window.AgentLimitsPanels.bind(accountMore);
+    if(codex&&(row.proxied||row.proxyIssue)){
+      accountMore.append(element('p',row.errorCode==='ROUTE_UNCONFIRMED'?
+        'Не удалось определить прокси. Проверьте, что в Hermes есть только одна карточка с этой почтой.':
+        routeLabel+' · Настраивается в карточке этого же аккаунта на вкладке Hermes.'));
+    }
+    if(codex&&row.errorCode==='ROUTE_UNCONFIRMED'){
+      const address=element('input');
+      address.type='email';address.placeholder='Почта аккаунта OpenAI';
+      address.setAttribute('aria-label',address.placeholder);
+      const note=element('p','Если вход сохранён в Windows, укажите почту аккаунта с прокси из Hermes.');
+      accountMore.append(address,button('Связать с Hermes',async()=>{
+        try{
+          await rpc('profile.route',{accountId:row.id,email:address.value});
+          await sync('usage.refresh');
+        }catch{note.textContent='Не удалось связать профиль. Проверьте адрес и назначенный прокси.';}
+      }),note);
+    }
     const accountHome = element('div'); accountHome.className='account-settings-home'; accountHome.append(accountMore);
     card.append(accountHome);
     const date=billing.get(craft?source+':'+row.id:row.label);
@@ -696,11 +720,7 @@ function draw(snapshot) {
     }
     if(!craft&&!codex&&row.id) {
       proxyPanel(accountMore,row);
-      if(row.proxied){
-        const marker=element('small',row.proxyIssue?'Прокси · нет данных':'Прокси');
-        marker.className='proxy-tag';
-        identity.append(marker);
-      }
+
     }
     const billingControl=billingRow(row,credits);
     accountMore.querySelector('summary').after(billingControl);
@@ -827,7 +847,7 @@ async function sync(method, initial = false) {
     if (last.error) void recordError(source, '', last.error.code, last.error.at);
     for (const row of last.accounts) {
       if (Number.isFinite(row.checkedAt) && (row.errorCode || ['SIGNED_OUT', 'UNKNOWN', 'DEAD'].includes(row.status))) {
-        void recordError(source, displayName(row), row.errorCode || row.status, row.checkedAt || last.lastSuccess || Date.now());
+        void recordError(source, (row.number?'№'+row.number+' · ':'')+displayName(row)+(row.routeTag?' · #'+row.routeTag:''), row.errorCode || row.status, row.checkedAt || last.lastSuccess || Date.now());
       }
     }
     draw(last);

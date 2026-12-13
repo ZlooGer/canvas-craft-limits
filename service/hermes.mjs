@@ -327,7 +327,7 @@ export function accountRows(order, usage, emails = new Map()) {
       weeklyReset: metrics?.weeklyReset ?? null,
       reset: metrics?.reset ?? null,
       ...(metrics?.bank?{bank:{count:metrics.bank.count,dates:metrics.bank.dates}}:{}),
-      ...(metrics?.proxied?{proxied:true,proxyIssue:!!metrics.proxyIssue}:{}),
+      ...(metrics?.proxied?{proxied:true,routeTag:metrics.routeTag,proxyIssue:!!metrics.proxyIssue}:{}),
     };
   });
 }
@@ -435,7 +435,7 @@ function serve() {
     catch(error){if(proxyService.active())throw error;return cli.read();}
     if(!rows.length&&!proxyService.active())return cli.read();
     const usage=parsePoolUsage(JSON.stringify(rows));
-    return usage.map((row,i)=>({...row,email:rows[i].email,bank:rows[i].bank,proxied:rows[i].proxied===true,proxyIssue:rows[i].proxyIssue===true}));
+    return usage.map((row,i)=>({...row,email:rows[i].email,bank:rows[i].bank,routeTag:rows[i].routeTag,proxied:rows[i].proxied===true,proxyIssue:rows[i].proxyIssue===true}));
   },Date.now,configuredModel);
   const input = createInterface({ input: process.stdin });
   let initialized = false;

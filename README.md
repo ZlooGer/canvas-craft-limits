@@ -1,8 +1,12 @@
 # Agent Limits for CanvasTTY
 
+## 2.5.0 review build
+
+[Shared account proxies and Codex stages](docs/AGENT-LIMITS-2.5.md). The plugin looks up the existing Hermes proxy for the matching signed-in Codex profile. The staged relay checks acknowledgements and file hashes before advancing through the selected group.
+
 ## 2.4.3 review build
 
-[Setup, screenshots, compatibility and tests](docs/AGENT-LIMITS-2.4.md). The latest draft adds group orchestration, per-account Hermes proxy settings, browser sign-in, confirmed resets and stable group tabs. The earlier review notes below refer to previous snapshots.
+[Setup, screenshots, compatibility and tests](docs/AGENT-LIMITS-2.4.md). The earlier draft added group orchestration, per-account Hermes proxy settings, browser sign-in, confirmed resets and stable group tabs. The earlier review notes below refer to previous snapshots.
 
 ## Review candidate update: plugin-owned coordinator (December 10, 2026)
 

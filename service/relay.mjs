@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, lstat, readFile, writeFile, rename, realpath } from 'node:fs/promises';
 import { join, isAbsolute, resolve } from 'node:path';
+import { plan, stageDriver } from './stage-relay.mjs';
 import { readCheckpoint } from './checkpoint.mjs';
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
-const phases = new Set(['creating', 'delivering', 'running', 'checkpoint', 'pausing', 'launching', 'blocked', 'disabled']);
+const phases = new Set(['reading', 'completed', 'creating', 'delivering', 'running', 'checkpoint', 'pausing', 'launching', 'blocked', 'disabled']);
 const fail = () => new Error('Relay operation not confirmed');
 const text = (value, limit) => typeof value === 'string' && value.trim().length > 0 && value.length <= limit && !value.includes('\0');
 const letters = 'АБВГДЕЖЗИКЛМНОПРСТУФХЦЧШЩ';
@@ -13,6 +14,7 @@ const eligible = account => account?.status === 'READY' && [account.fiveHour, ac
 export function createRelay({ root, host, inventory, groups, verify = readCheckpoint, now = Date.now }) {
   if (!isAbsolute(root) || ![host, inventory, groups, verify, now].every(fn => typeof fn === 'function')) throw fail();
   const file = join(root, 'tasks.json');
+  const stages = stageDriver({host, save, now, verify});
   let tasks, loading, queue = Promise.resolve();
   async function load() {
     if (!loading) loading = (async () => {
@@ -26,7 +28,8 @@ export function createRelay({ root, host, inventory, groups, verify = readCheckp
         if (!task || !uuid.test(task.id) || !uuid.test(task.nonce) || !isAbsolute(task.cwd) || !phases.has(task.phase) ||
             !text(task.task, 4000) || !text(task.requirements, 4000) || !text(task.baseTitle, 60) ||
             !Array.isArray(task.used) || !Array.isArray(task.history) || !uuid.test(task.groupId)) throw fail();
-        if (['creating', 'delivering', 'pausing', 'launching'].includes(task.phase)) {
+        if (['creating', 'delivering', 'pausing', 'launching'].includes(task.phase) ||
+            (task.stages && ['reading','running','checkpoint'].includes(task.phase))) {
           task.phase = 'blocked'; task.code = 'RECOVERY_REQUIRED';
         }
       }
@@ -34,7 +37,7 @@ export function createRelay({ root, host, inventory, groups, verify = readCheckp
     await loading;
   }
   async function save(task, phase, code) {
-    if (task) { task.phase = phase; task.code = code; task.history.push({ at: now(), code }); task.history = task.history.slice(-100); }
+    if (task) { task.phase = phase; task.code = code; task.history.push({ at: now(), code, number: task.number, routeTag: task.routeTag }); task.history = task.history.slice(-100); }
     await mkdir(root, { recursive: true });
     const folder = await lstat(root); if (!folder.isDirectory() || folder.isSymbolicLink()) throw fail();
     const temp = join(root, `${randomUUID()}.tmp`), bytes = JSON.stringify(tasks);
@@ -48,6 +51,11 @@ export function createRelay({ root, host, inventory, groups, verify = readCheckp
     if (!snapshot || !Array.isArray(snapshot.accounts) || !(snapshot.freshForMs > 0)) throw fail();
     const group = saved.groups.find(g => g.id === task.groupId);
     if (!group) throw fail();
+    if (task.stages) {
+      if (group.accountIds.length !== task.stages.length || task.stages.some((s,i) => s.accountId !== group.accountIds[i])) throw fail();
+      const next = snapshot.accounts.find(a => a.id === group.accountIds[task.used.length]);
+      return { snapshot, next: eligible(next) ? next : null };
+    }
     return { snapshot, next: group.accountIds.map(id => snapshot.accounts.find(a => a.id === id)).find(a => a && !task.used.includes(a.id) && eligible(a)) };
   }
   function instructions(task, checkpoint) {
@@ -72,25 +80,35 @@ export function createRelay({ root, host, inventory, groups, verify = readCheckp
     if (!ownFolder.isDirectory() || ownFolder.isSymbolicLink()) throw fail();
     const listed = await host('sessions.list', { ownedOnly: false });
     if (!Array.isArray(listed?.sessions) || listed.sessions.some(s => s.exitCode === null && resolve(s.cwd) === resolve(task.cwd))) throw fail();
+    task.number = account.number;
+    task.routeTag = account.routeTag ?? null;
     await save(task, checkpoint ? 'launching' : 'creating', 'LAUNCH_PENDING');
     const created = await host('sessions.create', { provider: 'codex', profile: 'normal', cwd: task.cwd,
       title: title(task.baseTitle, account.number), relayTaskId: task.id, launchOptions: { 'local.agent-limits': { accountId: account.id, groupId: task.groupId } } });
     if (!created || !uuid.test(created.sessionId)) throw fail();
     task.sessionId = created.sessionId; task.accountId = account.id; task.used.push(account.id); task.nonce = randomUUID();
+    if (task.stages) return stages.begin(task);
     await save(task, 'delivering', 'PROMPT_PENDING');
     const sent = await host('sessions.send', { sessionId: task.sessionId, text: instructions(task, checkpoint), submit: true });
     if (sent?.sent !== true) throw fail();
     await save(task, 'running', 'RUNNING');
   }
   async function step(task) {
-    if (!['running', 'checkpoint'].includes(task.phase)) return;
+    if (!['reading', 'running', 'checkpoint'].includes(task.phase)) return;
     try {
       const listed = await host('sessions.list', { ownedOnly: true });
       const card = listed.sessions.find(s => s.id === task.sessionId && s.owned === true && s.provider === 'codex' && resolve(s.cwd) === resolve(task.cwd));
       if (!card || card.exitCode !== null) return save(task, 'blocked', 'SESSION_NOT_RUNNING');
       const { snapshot } = await available(task);
       const current = snapshot.accounts.find(a => a.id === task.accountId);
-      if (task.phase === 'running') {
+      let checkpoint;
+      if (task.stages) {
+        if (!eligible(current)) return save(task,'blocked','ACCOUNT_UNAVAILABLE');
+        if ((current.routeTag ?? null) !== task.routeTag) return save(task,'blocked','ROUTE_CHANGED');
+        if (task.phase === 'reading') return await stages.receive(task);
+        checkpoint = await stages.inspect(task);
+        if (!checkpoint) return;
+      } else if (task.phase === 'running') {
         if (!current || ![current.fiveHour, current.weekly].every(Number.isFinite)) return save(task, 'blocked', 'LIMITS_UNKNOWN');
         if (current.fiveHour < 95 && current.weekly < 95) return;
         task.nonce = randomUUID(); task.deadline = now() + 90000;
@@ -99,8 +117,7 @@ export function createRelay({ root, host, inventory, groups, verify = readCheckp
         if (sent?.sent !== true) return save(task, 'blocked', 'CHECKPOINT_DELIVERY_FAILED');
         return;
       }
-      let checkpoint;
-      try { checkpoint = await verify(task); }
+      if (!task.stages) try { checkpoint = await verify(task); }
       catch { if (now() >= task.deadline) await save(task, 'blocked', 'CHECKPOINT_TIMEOUT'); return; }
       await save(task, 'pausing', 'PAUSE_PENDING');
       const paused = await host('sessions.pause', { sessionId: task.sessionId });
@@ -110,6 +127,11 @@ export function createRelay({ root, host, inventory, groups, verify = readCheckp
       if (!stopped || stopped.exitCode === null) throw fail();
       const checked = await verify(task);
       if (checked.sha256 !== checkpoint.sha256) throw fail();
+      if (task.stages && task.used.length === task.stages.length) {
+        const released = await host('sessions.releaseProject', {taskId:task.id});
+        if (!released?.released) throw fail();
+        return save(task,'completed','COMPLETED');
+      }
       const { next } = await available(task);
       if (!next) return save(task, 'blocked', 'NO_SUCCESSOR');
       await launch(task, next, checkpoint);
@@ -120,11 +142,12 @@ export function createRelay({ root, host, inventory, groups, verify = readCheckp
     start: params => serialized(async () => {
       if (!params || !isAbsolute(params.cwd) || !text(params.title, 60) || !text(params.task, 4000) || !text(params.requirements, 4000) || !uuid.test(params.groupId)) throw fail();
       const cwd = await realpath(params.cwd);
-      if (tasks.length >= 64 || tasks.some(t => resolve(t.cwd) === resolve(cwd) && !(t.phase === 'disabled' && t.code === 'DISABLED'))) throw fail();
+      if (tasks.length >= 64 || tasks.some(t => resolve(t.cwd) === resolve(cwd) && t.phase !== 'completed' && !(t.phase === 'disabled' && t.code === 'DISABLED'))) throw fail();
       const listed = await host('sessions.list', { ownedOnly: false });
       if (!Array.isArray(listed?.sessions) || listed.sessions.some(s => s.exitCode === null && resolve(s.cwd) === resolve(cwd))) throw fail();
       const task = { id: randomUUID(), cwd, baseTitle: params.title, task: params.task,
         requirements: params.requirements, groupId: params.groupId, used: [], history: [], nonce: randomUUID(), phase: 'creating' };
+      if (params.stages !== undefined) await plan(task, params.stages);
       const { next } = await available(task); if (!next) throw fail();
       // Reserve bounded room for future history, account IDs and launch receipts before accepting a task.
       if (Buffer.byteLength(JSON.stringify([...tasks, task]), 'utf8') + (tasks.length + 1) * 16384 > 1048576) throw fail();

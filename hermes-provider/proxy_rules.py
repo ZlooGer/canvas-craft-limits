@@ -209,6 +209,37 @@ def profile_email(token):
     return None
 
 
+def codex_route(book,authority,email):
+    # Codex exposes only email, plan and workspace name via account/read.
+    # An email is a join key, never a credential or a replacement for the pool ID.
+    from authority import Authority
+    records=book.load()
+    if not records:
+        return {'configured':False}
+    if not isinstance(email,str) or not re.fullmatch(r'[^@\s]+@[^@\s]+',email):
+        raise RouteError('identity')
+    rows=Authority._rows(authority)
+    matches=[]
+    seen=set()
+    for entry in rows:
+        if entry.get('auth_type')!='oauth':
+            continue
+        identity=entry['id']
+        address=profile_email(entry['access_token']) or profile_email(entry.get('id_token'))
+        if identity in records:
+            if not address or identity in seen:
+                raise RouteError('identity')
+            seen.add(identity)
+        if address and address.casefold()==email.casefold():
+            matches.append(identity)
+    if seen!=records.keys() or len(matches)>1:
+        raise RouteError('identity')
+    if not matches or matches[0] not in records:
+        return {'configured':False}
+    identity=matches[0]
+    return dict(configured=True,accountId=identity,revision=records[identity]['revision'])
+
+
 def usage(book,authority,project):
     from concurrent.futures import ThreadPoolExecutor
     sys.path.insert(0,str(Path(__file__).parent))
@@ -220,7 +251,8 @@ def usage(book,authority,project):
     def read(identity):
         row={'id':identity}
         try:
-            _,value=book.lookup(identity)
+            revision,value=book.lookup(identity)
+            if revision:row['routeTag']=revision[:8]
             row["proxied"]=value is not None
             entry=Authority._row(rows,identity)
             token=entry['access_token']
@@ -247,6 +279,20 @@ def usage(book,authority,project):
 def dispatch(book,request):
     op=request['method']
     params=request['params']
+    if op=='codex.email':
+        sys.path.insert(0,str(Path(__file__).resolve().parent))
+        from authority import Authority
+        emails=set()
+        for row in Authority._rows(Path(sys.argv[2])):
+            if row.get('auth_type')!='oauth':continue
+            email=profile_email(row.get('access_token')) or profile_email(row.get('id_token'))
+            if email and hashlib.sha256(email.lower().encode()).hexdigest()==params['hash']:
+                emails.add(email.lower())
+        if len(emails)!=1:raise RouteError('identity')
+        return dict(email=emails.pop())
+    if op=='codex.route':
+        sys.path.insert(0,str(Path(__file__).resolve().parent))
+        return codex_route(book,Path(sys.argv[2]),params['email'])
     if op=='redeem':return redeem(book,Path(sys.argv[2]),Path(sys.argv[3]),params)
     if op=='usage':
         return usage(book,Path(sys.argv[2]),Path(sys.argv[3]))

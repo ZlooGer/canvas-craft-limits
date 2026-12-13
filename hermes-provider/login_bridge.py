@@ -14,12 +14,14 @@ async def _connect(reader,writer,route,domain):
     user=route['username'].encode()
     secret=route['password'].encode()
     if route['scheme']=='socks5':
-        writer.write(b'\x05\x01\x02')
+        mode=b'\x02' if user else b'\x00'
+        writer.write(b'\x05\x01'+mode)
         await writer.drain()
-        if await reader.readexactly(2)!=b'\x05\x02':raise ConnectionError()
-        writer.write(b'\x01'+bytes([len(user)])+user+bytes([len(secret)])+secret)
-        await writer.drain()
-        if await reader.readexactly(2)!=b'\x01\x00':raise ConnectionError()
+        if await reader.readexactly(2)!=b'\x05'+mode:raise ConnectionError()
+        if user:
+            writer.write(b'\x01'+bytes([len(user)])+user+bytes([len(secret)])+secret)
+            await writer.drain()
+            if await reader.readexactly(2)!=b'\x01\x00':raise ConnectionError()
         writer.write(b'\x05\x01\x00\x03'+bytes([len(domain)])+domain+b'\x01\xbb')
         await writer.drain()
         reply=await reader.readexactly(4)
@@ -28,8 +30,9 @@ async def _connect(reader,writer,route,domain):
         await reader.readexactly(size+2)
     else:
         address=domain+b':443'
+        auth=b'\r\nProxy-Authorization: Basic '+base64.b64encode(user+b':'+secret) if user else b''
         writer.write(b'CONNECT '+address+b' HTTP/1.1\r\nHost: '+address+
-                     b'\r\nProxy-Authorization: Basic '+base64.b64encode(user+b':'+secret)+b'\r\n\r\n')
+                     auth+b'\r\n\r\n')
         await writer.drain()
         reply=await reader.readuntil(b'\r\n\r\n')
         if not re.match(rb'HTTP/1\.[01] 200[ \r]',reply):raise ConnectionError()
@@ -104,8 +107,8 @@ class Bridge:
 
 
 @contextlib.contextmanager
-def browser_route(route):
-    if not route or not route['username']:
+def browser_route(route, *, force=False):
+    if not route or (not force and not route['username']):
         yield route,lambda pid:None
         return
     bridge=Bridge(route)

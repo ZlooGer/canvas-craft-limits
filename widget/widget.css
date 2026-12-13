@@ -199,6 +199,9 @@ footer [data-field="action"]:empty { display: none; }
   outline: 2px solid var(--short); outline-offset: 2px;
 }
 .task-relay form > p { grid-column: 1 / -1; margin: 0; font-size: .77rem; color: var(--muted); overflow-wrap: anywhere; }
+.task-relay .stage-list { grid-column:1 / -1; display:grid; gap:.6rem; min-width:0; }
+.task-relay .stage-list label { min-width:0; overflow-wrap:anywhere; }
+.task-relay .stage-list input { width:100%; min-width:0; box-sizing:border-box; }
 .task-relay form > button { grid-column: 1 / -1; justify-self: start; max-width: 100%; min-height: 2.45rem; border-color: rgb(124 231 210 / 45%); }
 .task-relay ul { list-style: none; margin: .85rem 0 0; padding: 0; }
 .task-relay ul:empty { display: none; }

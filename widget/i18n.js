@@ -1,6 +1,15 @@
 'use strict';
 (() => {
   const english = {
+  "Этапы идут по порядку группы. Передача только после проверки результата и остановки исполнителя. Нужна корневая папка Git.": "Stages follow the group order. Handoff requires a verified checkpoint and a stopped worker. Use a Git repository root.",
+  "Выполнить задание и проверить результат": "Complete the task and verify the result",
+  "Проверить требования и подготовить план": "Review requirements and prepare a plan",
+  "Проверить результат и исправить ошибки": "Verify the result and fix issues",
+  "Выполнить задание по плану": "Implement the plan",
+  "Результат этого этапа": "Expected outcome for this stage",
+  "Проверяем чтение задания": "Waiting for acknowledgement",
+  "Все этапы завершены": "All stages completed",
+  "Этап {0} из {1}": "Stage {0} of {1}",
   "Первый доступный в очереди": "First available account in priority order",
   "Нет аккаунтов. Нажмите «Войти / добавить аккаунт», затем обновите данные.": "No accounts. Choose Sign in / add account, then refresh.",
   "Действие недоступно: проверьте состояние аккаунта и обновите данные.": "Unavailable: check the account status and refresh.",

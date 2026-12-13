@@ -34,7 +34,7 @@ export async function readCheckpoint(task) {
     const cwd = await realpath(task.cwd); await directory(cwd);
     const folder = join(cwd, '.agent-limits', task.id);
     await directory(join(cwd, '.agent-limits')); await directory(folder);
-    const file = join(folder, 'checkpoint.json'), info = await lstat(file);
+    const file = join(folder, task.stages ? 'checkpoint-' + task.nonce + '.json' : 'checkpoint.json'), info = await lstat(file);
     if (!info.isFile() || info.isSymbolicLink() || info.size > 262144) throw rejected();
     const bytes = await readFile(file), data = JSON.parse(bytes.toString('utf8'));
     if (data.taskId !== task.id || data.sessionId !== task.sessionId || data.nonce !== task.nonce ||

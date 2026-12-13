@@ -53,6 +53,20 @@ export function createProxyService({dataDir,install,home,known}) {
   }
   return {
     active,
+    async emailFor(hash){
+      const result=await run('codex.email',{hash});
+      if(typeof result?.email!=='string')throw Error('Profile identity unavailable');
+      return result.email;
+    },
+    async route(email){
+      const value=await run('codex.route',{email});
+      if(value?.configured===false)return null;
+      if(value?.configured!==true||!/^[a-f0-9]{6,64}$/i.test(value.accountId)||!/^[a-f0-9-]{36}$/i.test(value.revision))
+        throw Error('Route identity unavailable');
+      const worker=fileURLToPath(new URL('../hermes-provider/codex_window.py',import.meta.url));
+      return {tag:value.revision.slice(0,8),revision:value.revision,command:await runtime,
+        args:['-I','-B',worker,dataDir,value.accountId,value.revision]};
+    },
     testLogin(route){return run('proxy.test',{accountId:'000000',route});},
     async login(request,onState){
       runtime??=python().catch(error=>{runtime=null;throw error;});
