@@ -2,7 +2,7 @@
   "apiVersion": 2,
   "id": "local.agent-limits",
   "name": "Лимиты Агентов",
-  "version": "2.3.0",
+  "version": "2.4.3",
   "minHostVersion": "2.0.0",
   "description": "Независимые аккаунты и лимиты Hermes, CraftAnything и терминалов Codex. Журнал ошибок.",
   "platforms": [
@@ -14,7 +14,8 @@
     "environment:provide",
     "sessions:events",
     "sessions:launch",
-    "sessions:control"
+    "sessions:control",
+    "desktop:embed"
   ],
   "contributions": [
     {
@@ -48,6 +49,14 @@
       "entry": "widget/index.html",
       "defaultSize": { "width": 1100, "height": 760 },
       "minSize": { "width": 360, "height": 320 }
+    },
+    {
+      "id": "hermes-login",
+      "kind": "canvas-app",
+      "title": "Вход в Hermes",
+      "entry": "widget/login.html",
+      "defaultSize": { "width": 740, "height": 720 },
+      "minSize": { "width": 380, "height": 440 }
     }
   ],
   "services": [
@@ -96,10 +105,13 @@
       }],
       "launch": {
         "policy": true,
-        "appliesTo": ["codex"],
+        "appliesTo": ["codex", "hermes"],
+        "delegable": true,
         "fields": [
           { "key": "groupId", "kind": "select", "label": "Группа Codex", "optionsFrom": "service", "default": "auto", "options": [{ "value": "auto", "label": "Активная группа" }] },
-          { "key": "accountId", "kind": "select", "label": "Аккаунт Codex", "optionsFrom": "service", "default": "auto", "options": [{ "value": "auto", "label": "По очереди группы" }] }
+          { "key": "accountId", "kind": "select", "label": "Аккаунт Codex", "optionsFrom": "service", "default": "auto", "options": [{ "value": "auto", "label": "По очереди группы" }] },
+          {"key":"taskId","kind":"text","label":"Согласованный ID задачи Hermes","maxLength":80},
+          {"key":"revision","kind":"text","label":"Ревизия согласования","maxLength":16}
         ]
       }
     }

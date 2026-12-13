@@ -1,10 +1,5 @@
-NOT A STABLE RELEASE. DRAFT REVIEW SNAPSHOT ONLY.
-Plugin-owned coordinator is implemented; installed offline integration: 4 PASS, 0 FAIL, 0 SKIP.
-Host sessions and physical provider were synthetic boundaries; stock Hermes PTYs were real.
-Owner still sees old orchestration UI; task inputs are disabled without a running coordinator.
-Live UI activation, real provider WAIT/reset/resume and final owner acceptance are unresolved.
-Machine-qualified host-bridge-contract.json is deliberately NOT published.
-host-bridge-contract.example.json is a non-executable review example, not runtime configuration.
-Thus this branch is NOT a portable/self-contained install-ready package; qualify a local contract first.
-CanvasTTY/Hermes core and native/job-control.exe are unchanged.
-Do not merge or publish as stable before the open acceptance criteria are satisfied.
+Draft review build 2.4.3 on top of PR #1.
+A machine-qualified host-bridge-contract.json must be provisioned locally.
+The example is intentionally non-executable. No personal policy or credentials are included.
+Verify live CanvasTTY embedding, external OAuth through the selected proxy and real quota recovery before release.
+See docs/AGENT-LIMITS-2.4.md for tests and acceptance boundaries.

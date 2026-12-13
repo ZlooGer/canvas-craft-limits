@@ -1,6 +1,7 @@
 // Typed managed dispatch; not an adversarial same-user OS or semantic-text sandbox.
+import {checkGrant} from './team-work.mjs';
 import {readFile,writeFile,mkdir,rename,lstat,unlink,rmdir} from 'node:fs/promises';
-import {dirname,isAbsolute,join} from 'node:path';
+import {dirname,isAbsolute,join,resolve} from 'node:path';
 import {randomUUID} from 'node:crypto';
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const idOK=x=>typeof x==='string'&&/^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$/.test(x);
@@ -14,13 +15,20 @@ export function createTasks({file,groups,now=Date.now}) {
   if(state.version!==1||!Array.isArray(state.sessions)||!Array.isArray(state.tasks)||state.sessions.length>64||state.tasks.length>128)throw fail();
   return state;
  }
- async function transaction(fn){
+ // Serialize local writers. A second service process still takes the filesystem lock.
+ let pending=Promise.resolve();
+ function transaction(fn){
+   const work=pending.then(()=>locked(fn));
+   pending=work.catch(()=>{});
+   return work;
+ }
+ async function locked(fn){
   await mkdir(dirname(file),{recursive:true});const lock=file+'.lock';
   // Refuse ambiguous/stale ownership; never guess that another writer is dead.
-  for(let n=0;;n++){try{await mkdir(lock);break;}catch(e){if(e.code!=='EEXIST'||n===20)throw fail();await new Promise(r=>setTimeout(r,5));}}
+  for(let n=0;;n++){try{await mkdir(lock);break;}catch(e){if(e.code!=='EEXIST'||n===300)throw fail();await new Promise(r=>setTimeout(r,10));}}
   try{
    const state=await get(),result=await fn(state),bytes=JSON.stringify(state);
-   if(Buffer.byteLength(bytes)>262144)throw fail();
+   if(state.tasks.length>128||state.sessions.length>64||Buffer.byteLength(bytes)>262144)throw fail();
    const temp=file+'.'+randomUUID()+'.tmp';await writeFile(temp,bytes,{flag:'wx',mode:0o600});await rename(temp,file);
    if(await readFile(file,'utf8')!==bytes)throw fail();return structuredClone(result);
   }finally{await rmdir(lock);}
@@ -31,23 +39,28 @@ export function createTasks({file,groups,now=Date.now}) {
    group.accountIds.some(id=>state.groups.filter(g=>g.accountIds.includes(id)).length!==1))throw fail();
   return group;
  }
- async function register({sessionId,groupId,cwd}){
+ async function register({sessionId,groupId,cwd,grant}){
   if(!uuid.test(sessionId)||!uuid.test(groupId))throw fail();
   return transaction(state=>{
    const previous=state.sessions.find(s=>s.sessionId===sessionId);
    if(previous){if(previous.groupId!==groupId)throw fail();return previous;}
-   const session={sessionId,groupId,...cwd?{cwd}:{}};state.sessions.push(session);return session;
+   const session={sessionId,groupId,...grant?{grant}:{},...cwd?{cwd}:{}};state.sessions.push(session);return session;
   });
  }
  // Called ONLY by the service's host/renderer RPC branch, never from MCP/model args.
  async function owner(method,p){
   return transaction(async state=>{
    if(method!=='task.approve'||!idOK(p.taskId)||!uuid.test(p.sessionId)||!uuid.test(p.groupId)||
-      typeof p.prompt!=='string'||!p.prompt.trim()||p.prompt.length>8192||!isAbsolute(p.cwd)||
-      !state.sessions.some(s=>s.sessionId===p.sessionId))throw fail();
+      typeof p.prompt!=='string'||!p.prompt.trim()||p.prompt.length>8192||!isAbsolute(p.cwd))throw fail();
+   const ownerSession=state.sessions.find(s=>s.sessionId===p.sessionId);
+   if(!ownerSession)throw fail();
+   if(ownerSession.groupId!==p.groupId) {
+     if(!ownerSession.grant || resolve(ownerSession.cwd)!==resolve(p.cwd))throw fail();
+     await checkGrant(groups,ownerSession,p.groupId);
+   }
    await eligible(p.groupId);
    const previous=state.tasks.find(t=>t.taskId===p.taskId);
-   if(previous&&(p.expectedRevision!==previous.revision||!['READY','CANCELED'].includes(previous.state)))throw fail();
+   if(previous&&(previous.teamId||previous.sessionId!==p.sessionId||p.expectedRevision!==previous.revision||!['READY','CANCELED'].includes(previous.state)))throw fail();
    const history=previous?[...(previous.history||[]),{revision:previous.revision,groupId:previous.groupId,sessionId:previous.sessionId,state:previous.state}]:[];
    if(history.length>32)throw fail();
    const task={taskId:p.taskId,sessionId:p.sessionId,groupId:p.groupId,prompt:p.prompt,cwd:p.cwd,revision:(previous?.revision||0)+1,state:'READY',childId:null,history};
@@ -55,7 +68,7 @@ export function createTasks({file,groups,now=Date.now}) {
    return task;
   });
  }
- async function model(sessionId,method,p,bridge){
+ async function model(sessionId,method,p,bridge,teamId=null){
   if(!['task.dispatch','task.status','task.cancel'].includes(method)||!p||Object.keys(p).some(k=>!['taskId','revision'].includes(k))||!idOK(p.taskId)||!Number.isSafeInteger(p.revision))throw fail();
   let task,execute=false;
   await transaction(async state=>{
@@ -64,8 +77,12 @@ export function createTasks({file,groups,now=Date.now}) {
    if(method==='task.status')return;
    if(method==='task.dispatch'){
     if(task.state!=='READY')return;
+    const source=state.sessions.find(s=>s.sessionId===sessionId);
+    if(task.teamId && (teamId!==task.teamId || source?.plan?.id!==teamId || source.plan.state!=='ACTIVE'))throw fail();
+    if(source?.groupId!==task.groupId)await checkGrant(groups,source,task.groupId);
     await eligible(task.groupId);task.state='DISPATCHING';execute=true;
    }else{
+    if(task.teamId&&teamId!==task.teamId)throw fail();
     if(task.state==='CANCELED')return;
     if(['DISPATCHING','RESUMING','UNCERTAIN','CANCELING'].includes(task.state))throw fail();
     task.state='CANCELING';execute=true;
@@ -92,6 +109,9 @@ export function createTasks({file,groups,now=Date.now}) {
    if(!p||Object.keys(p).some(k=>!['groupId','taskId','revision'].includes(k)))throw fail();
    const task=state.tasks.find(t=>t.taskId===p.taskId&&t.sessionId===context.parentSessionId&&String(t.revision)===p.revision&&t.groupId===p.groupId);
    if(!task||task.state!=='DISPATCHING'||task.preparedSessionId)throw fail();
+   const source=state.sessions.find(s=>s.sessionId===task.sessionId);
+   if(task.teamId && (source?.plan?.id!==task.teamId||source.plan.state!=='ACTIVE'))throw fail();
+   if(source?.groupId!==task.groupId)await checkGrant(groups,source,task.groupId);
    const result=await prepare(structuredClone(task));
    if(!result||!isAbsolute(result.home))throw fail();
    task.preparedSessionId=context.sessionId;task.home=result.home;
@@ -122,5 +142,5 @@ export function createTasks({file,groups,now=Date.now}) {
    }catch(e){await transaction(state=>{const task=state.tasks.find(t=>t.taskId===resume.taskId);if(task.state==='RESUMING')task.state='UNCERTAIN';});}
   }
  }
- return {file,get,register,owner,model,authorizeLaunch,tick};
+ return {file,get,register,owner,model,authorizeLaunch,tick,teamTransaction:transaction};
 }

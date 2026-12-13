@@ -41,7 +41,7 @@ class Renewal:
         key=hashlib.sha256((str(self.authority.path)+'\0'+identity).encode()).hexdigest()
         return self.state_root/(key+'.pending.json')
 
-    def credential(self,identity,*,force_generation=None):
+    def credential(self,identity,*,force_generation=None,route=None):
         try:
             current=self.authority.inspect(identity)
             receipt=self._receipt(identity)
@@ -52,11 +52,11 @@ class Renewal:
                 lock=_auth_store_lock
             else:lock=self._lock
             with lock(timeout_seconds=30,target_path=self.authority.path):
-                return self._renew_locked(identity,receipt,force_generation)
+                return self._renew_locked(identity,receipt,force_generation,route)
         except Exception:
             raise RenewalUnavailable('Original group authorization could not be renewed safely') from None
 
-    def _renew_locked(self,identity,receipt,force_generation):
+    def _renew_locked(self,identity,receipt,force_generation,route=None):
         current=self.authority.inspect(identity)
         if receipt.exists():
             previous=json.loads(receipt.read_text(encoding='utf-8'),object_pairs_hook=_pairs)
@@ -82,11 +82,30 @@ class Renewal:
             json.dump({'version':1,'credential_id':identity,'generation':current.generation,
                        'transaction':uuid.uuid4().hex},stream)
             stream.flush();os.fsync(stream.fileno())
-        if self._exchange is None:
-            from hermes_cli.auth_codex import refresh_codex_oauth_pure
-            exchange=refresh_codex_oauth_pure
-        else:exchange=self._exchange
-        updated=exchange(old_access,old_refresh,timeout_seconds=20)
+        if route is not None:
+            import httpx
+            from .proxy_rules import client
+            from hermes_cli.auth_constants import CODEX_OAUTH_CLIENT_ID,CODEX_OAUTH_TOKEN_URL
+            if CODEX_OAUTH_TOKEN_URL!='https://auth.openai.com/oauth/token':
+                raise RenewalUnavailable('Unrecognized refresh endpoint')
+            try:
+                with client(route,20) as session:
+                    response=session.post(CODEX_OAUTH_TOKEN_URL,headers={'Accept':'application/json'},
+                        data={'grant_type':'refresh_token','refresh_token':old_refresh,'client_id':CODEX_OAUTH_CLIENT_ID})
+            except (httpx.ConnectError,httpx.ConnectTimeout,httpx.ProxyError):
+                # TLS or tunnel setup failed before any OAuth POST could be sent.
+                receipt.unlink()
+                raise
+            if response.status_code!=200:
+                raise RenewalUnavailable('Renewal was not confirmed')
+            updated=response.json()
+            if 'refresh_token' not in updated:updated['refresh_token']=old_refresh
+        else:
+            if self._exchange is None:
+                from hermes_cli.auth_codex import refresh_codex_oauth_pure
+                exchange=refresh_codex_oauth_pure
+            else:exchange=self._exchange
+            updated=exchange(old_access,old_refresh,timeout_seconds=20)
         access=updated.get('access_token');refresh=updated.get('refresh_token')
         principal,_,expiry=_claims(access)
         if principal!=dict(self.authority._pins)[identity] or expiry<=time.time()+30:

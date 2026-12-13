@@ -6,7 +6,7 @@ const {chromium}=require('playwright');
 async function open(seed={selected:null,groups:[]},options={}) {
  const {createGroups}=await import('../service/groups.mjs');
  const count=options.count??6;
- const dir=await fs.mkdtemp(join(__dirname,'../../.artifacts/region-fixture-')); const stores=new Map(),files=new Map(),inventory=Array.from({length:count},(_,i)=>'demo-'+(i+1));let fail=false;
+ const dir=await fs.mkdtemp(join(__dirname,'../.artifacts/region-fixture-')); const stores=new Map(),files=new Map(),inventory=Array.from({length:count},(_,i)=>'demo-'+(i+1));let fail=false;
  const browser=await chromium.launch({headless:true,channel:'chrome'});
  const page=await browser.newPage({viewport:{width:1700,height:1500},hasTouch:true,deviceScaleFactor:options.dpr||1}); const errors=[],network=[];page.on('pageerror',e=>errors.push(e.message));
  await page.exposeBinding('regionRpc',async(_,{service,method,params})=>{

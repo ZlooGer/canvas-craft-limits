@@ -14,7 +14,7 @@ import { isAbsolute } from 'node:path';
 import { createCodexPool } from '../service/codex.mjs';
 import { createProcessControl } from '../service/process-control.mjs';
 
-const artifacts = fileURLToPath(new URL('../../.artifacts/github-review-services/', import.meta.url));
+const artifacts = fileURLToPath(new URL('../.artifacts/github-review-services/', import.meta.url));
 async function fixture(t, cards = []) {
   await mkdir(artifacts, { recursive: true });
   const root = await mkdtemp(join(artifacts, 'fixture-'));

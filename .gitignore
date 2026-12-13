@@ -12,3 +12,9 @@
 *.tmp
 *.zip
 node_modules/
+
+.artifacts/
+__pycache__/
+*.pyc
+hermes-provider/host-bridge-contract.json
+hermes-proxies.*

@@ -192,12 +192,20 @@ def build_launch(home,launcher,source=None):
     # Resolve the installed dependency interpreter read-only in the owning home.
     probe=("import sys;from pathlib import Path;sys.path.insert(0,sys.argv[1]);"
            "from pm.environments import selected_venv,venv_python;"
-           "print(venv_python(selected_venv(Path(sys.argv[1]))))")
+           "import json,pm.shell;"
+           "print(json.dumps([str(venv_python(selected_venv(Path(sys.argv[1])))),pm.shell.bash()]))")
     metadata_env=dict(env,HERMES_HOME=str(install),HERMES_DISABLE_LAZY_INSTALLS='1')
     result=subprocess.run([sys.executable,'-I','-B','-c',probe,str(project)],env=metadata_env,
                           capture_output=True,text=True,timeout=10,
                           creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
-    python=Path(result.stdout.strip())
+    if result.returncode:
+        raise ValueError('Installed Hermes runtime probe failed')
+    interpreter, shell = json.loads(result.stdout)
+    python = Path(interpreter)
+    if os.name == 'nt':
+        if not shell or not Path(shell).is_absolute() or not Path(shell).is_file():
+            raise ValueError('Hermes Git Bash is unavailable')
+        env['HERMES_GIT_BASH_PATH'] = shell
     if result.returncode or not python.is_absolute() or not python.is_file():
         raise ValueError('Installed Hermes runtime is unavailable')
     env.update(HERMES_RUNTIME_DIR=str(install),HERMES_DISABLE_LAZY_INSTALLS='1',

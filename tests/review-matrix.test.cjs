@@ -10,7 +10,7 @@ test('review acceptance: 5 widths x 3 scales x 2 languages, modal groups and rel
    const f=o.frame;valid(await bounds(f),`${width}/${scale}/${locale}/main`);
    assert.equal(await visible(f).locator('.quota-caption').first().innerText(),locale==='ru'?'Осталось':'Remaining');
    await visible(f).locator(`[data-group-id="${groupA}"] .group-settings`).click();await f.locator('dialog[open]').waitFor();valid(await bounds(f),'settings');
-   assert.equal(await f.locator('dialog[open] select').count(),2,'color and route, no unsupported orientation');
+   assert.equal(await f.locator('dialog[open] select').count(),3,'group route, task coordinator and color controls');
    await o.page.keyboard.press('Escape');await f.locator('dialog[open]').waitFor({state:'detached'});
    await f.locator('[data-tab="codex"]').click();await visible(f).locator('.task-relay summary').first().waitFor();
    await visible(f).locator(`[data-group-id="${groupA}"] .task-relay summary`).click();await f.locator('dialog[open]').waitFor();valid(await bounds(f),'relay');
@@ -18,7 +18,7 @@ test('review acceptance: 5 widths x 3 scales x 2 languages, modal groups and rel
    assert.deepEqual(o.errors,[]);reports.push({width,scale,locale,passed:true});
   }finally{await o.browser.close();}
  }
- fs.mkdirSync(path.join(__dirname,'../../.artifacts/github-review-ui'),{recursive:true});fs.writeFileSync(path.join(__dirname,'../../.artifacts/github-review-ui/matrix-result.json'),JSON.stringify(reports,null,2));
+ fs.mkdirSync(path.join(__dirname,'../.artifacts/github-review-ui'),{recursive:true});fs.writeFileSync(path.join(__dirname,'../.artifacts/github-review-ui/matrix-result.json'),JSON.stringify(reports,null,2));
 });
 test('review acceptance: empty, one, multiple accounts; loading/error and long names remain readable',{timeout:90000},async()=>{
  for(const count of [0,1,3])for(const status of ['ok','loading','failed']){const seed={selected:null,groups:[]};const o=await open(seed,{count,status,home:true,width:360,locale:'en',realistic:true});try{const f=o.frame;assert.equal(await visible(f).locator('.account').count(),count);valid(await bounds(f),'edge state');assert.deepEqual(o.errors,[]);if(!count)assert.ok(await visible(f).locator('.empty-state').isVisible());}finally{await o.browser.close();}}

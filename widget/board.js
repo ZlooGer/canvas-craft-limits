@@ -34,7 +34,7 @@
     return [...map.values()];
   }
   // Follow oriented union boundaries. Right turns keep diagonal-only cells in separate loops.
-  function contours(slots, columns, width, height, gapX, gapY) {
+  function contours(slots, columns, width, height, gapX, gapY, tab=null) {
     const remaining = edges([...new Set(slots)].sort((a,b) => a-b), columns), loops = [];
     const same = (a,b) => a[0] === b[0] && a[1] === b[1];
     const direction = (a,b) => [Math.sign(b[0]-a[0]), Math.sign(b[1]-a[1])];
@@ -61,10 +61,24 @@
         return [p[0]*(width+gapX)-gapX/2-(a[1]+b[1])*insetX,
           p[1]*(height+gapY)-gapY/2+(a[0]+b[0])*insetY];
       });
+      // Extend the top boundary of the first component. Shared edges stay
+      // internal, so even an L-shaped group uses a single uninterrupted stroke.
+      if(tab){
+        const index=corners.findIndex(([x,y])=>x===tab.col&&y===tab.row);
+        if(index!==-1){
+          const [x,y]=polygon[index], end=polygon[(index+1)%polygon.length];
+          if(end[0]>x&&end[1]===y){
+            const top=y-tab.height,right=Math.min(x+tab.width,end[0]);
+            polygon[index]=[x,top];
+            if(end[0]-right<1)end[1]=top;
+            else polygon.splice(index+1,0,[right,top],[right,y]);
+          }
+        }
+      }
       const round = polygon.map((p,i) => {
         const prev = polygon[(i+polygon.length-1)%polygon.length], next = polygon[(i+1)%polygon.length];
         const a = Math.hypot(prev[0]-p[0],prev[1]-p[1]), b = Math.hypot(next[0]-p[0],next[1]-p[1]);
-        const radius = Math.min(16,a/2,b/2);
+        const radius = Math.min(tab?8:16,a/2,b/2);
         return {p, before:p.map((v,j) => v+(prev[j]-v)*radius/a), after:p.map((v,j) => v+(next[j]-v)*radius/b)};
       });
       const pair = p => p.map(n => Number(n.toFixed(3))).join(' ');
