@@ -4,10 +4,10 @@ import {join,resolve} from 'node:path';import {randomUUID,randomBytes,createHash
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const fail=()=>new Error('Plugin coordinator launch refused');
 export const coordinatorEndpoint=root=>'\\\\.\\pipe\\agent-limits-coordinator-'+createHash('sha256').update(resolve(root)).digest('hex').slice(0,40);
-export async function makeTicket(root,{groupId,cwd,task=null}){
+export async function makeTicket(root,{groupId,cwd,task=null,grant=null}){
  if(!uuid.test(groupId)||typeof cwd!=='string')throw fail();
  const id='coord-'+randomUUID(),dir=join(root,'coordinator-tickets');await mkdir(dir,{recursive:true});
- const value={version:1,id,groupId,cwd,kind:task?'worker':'coordinator',createdAt:Date.now(),token:randomBytes(32).toString('hex'),...(task?{taskId:task.taskId,revision:task.revision,parentSessionId:task.sessionId}:{})};
+ const value={version:1,id,groupId,cwd,grant:task?null:grant,kind:task?'worker':'coordinator',createdAt:Date.now(),token:randomBytes(32).toString('hex'),...(task?{taskId:task.taskId,revision:task.revision,parentSessionId:task.sessionId}:{})};
  await writeFile(join(dir,id+'.json'),JSON.stringify(value),{flag:'wx',mode:0o600});return id;
 }
 export async function claimTicket(root,id,sessionId){

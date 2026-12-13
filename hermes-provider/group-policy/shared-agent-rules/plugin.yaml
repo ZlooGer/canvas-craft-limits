@@ -1,0 +1,9 @@
+name: shared-agent-rules
+label: Shared Agent Rules
+kind: standalone
+version: 1.0.0
+description: Load the user's canonical AGENTS.md as a session-stable system section.
+author: Local
+provides_tools: []
+provides_hooks:
+  - pre_llm_call

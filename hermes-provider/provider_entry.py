@@ -6,6 +6,7 @@ from .authority import Authority
 from .binding import Binding, OFFICIAL_BASE
 from .guarded_client import BoundRefusal, make_client
 from .renewal import Renewal
+from .proxy_rules import ProxyBook
 
 snapshot=json.loads(Path(__file__).with_name('binding.json').read_text(encoding='utf-8'))
 bound=Binding(snapshot['group_id'],snapshot['account_id'])
@@ -15,6 +16,7 @@ authority=Authority.restore(snapshot['principal_binding'])
 if authority.identities!=tuple(snapshot['account_ids']) or bound.account_id not in authority.identities:
     raise ValueError('Group launch membership is unavailable')
 source=Renewal(authority,Path(snapshot['refresh_state']))
+routes=ProxyBook(snapshot['proxy_store']) if 'proxy_store' in snapshot else None
 route_key='agent-limits-route-'+bound.provider_id
 
 class DeniedClient:
@@ -47,7 +49,7 @@ class GroupProfile(ProviderProfile):
             # The stock async adapter preserves this guarded sync transport.
             class GroupClient(CodexAuxiliaryClient):
                 def __getattr__(self,name):return getattr(self._real_client,name)
-            return GroupClient(make_client(source,task=snapshot.get('task')),snapshot['model'])
+            return GroupClient(make_client(source,task=snapshot.get('task'),routes=routes),snapshot['model'])
         except Exception:
             # Native factories swallow raised exceptions into standard clients.
             return DeniedClient()

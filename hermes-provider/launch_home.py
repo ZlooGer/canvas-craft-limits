@@ -35,7 +35,24 @@ def read_rows(authority):
         raise ValueError('Original account authority is unavailable') from None
 
 
-def prepare(root, group, authority, model=MODEL):
+def install_workflow(home, config):
+    # Copy only the reviewed workflow files, never the default profile or its pool.
+    bundle = HERE / 'group-policy'
+    plugins = home / 'plugins'
+    names = ['shared-agent-rules', 'goal-check']
+    for name in names:
+        target = plugins / name
+        target.mkdir()
+        for filename in ('__init__.py', 'plugin.yaml'):
+            shutil.copyfile(bundle / name / filename, target / filename)
+    shutil.copyfile(bundle / 'AGENTS.md', plugins / 'AGENTS.md')
+    config['plugins'] = {'enabled': names}
+    config['agent'] = {'verify_on_stop': 'auto', 'verify_guidance': False,
+                       'reasoning_effort': 'medium'}
+    config['delegation'] = {'reasoning_effort': 'medium'}
+
+
+def prepare(root, group, authority, model=MODEL, *, proxy_store=None):
     rules = policy()
     root, authority = Path(root), Path(authority)
     if not root.is_absolute() or not authority.is_absolute() or root.is_symlink():
@@ -65,7 +82,12 @@ def prepare(root, group, authority, model=MODEL):
                 'account_ids':list(members),'provider_id':chosen.provider_id,
                 'authority':str(authority.resolve()),'model':model,
                 'principal_binding':source.snapshot(),'refresh_state':str(root/'authority-transactions')}
-    for name in ('binding.py','authority.py','guarded_client.py','renewal.py'):
+    if proxy_store is None and root.name in ('profiles','runs') and root.parent.name=='hermes-launches':
+        proxy_store=root.parent.parent
+    if proxy_store is not None:
+        if not Path(proxy_store).is_absolute():raise ValueError('Missing proxy store path')
+        snapshot['proxy_store']=str(proxy_store)
+    for name in ('binding.py','authority.py','guarded_client.py','renewal.py','proxy_rules.py'):
         shutil.copyfile(HERE/name,package/name)
     shutil.copyfile(HERE/'provider_entry.py',package/'__init__.py')
     (package/'plugin.yaml').write_text('name: agent-limits\nversion: 1.0.0\nkind: model-provider\ndescription: Group-bound Hermes provider\n',encoding='utf-8')
@@ -78,6 +100,7 @@ def prepare(root, group, authority, model=MODEL):
               'display':{'interface':'cli'},'checkpoints':{'enabled':False},
               'auxiliary':{name:{'provider':chosen.provider_id,'model':model,'fallback_chain':[]}
                            for name in ('compression','vision','title_generation','approval','review','mcp')}}
+    install_workflow(home, config)
     # JSON is a YAML subset; this new private config never merges the user's original config.
     (home/'config.yaml').write_text(json.dumps(config,ensure_ascii=False,indent=2),encoding='utf-8')
     (home/'.env').write_text('',encoding='utf-8')
@@ -110,9 +133,10 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root',required=True);parser.add_argument('--authority',required=True)
     parser.add_argument('--group',required=True)
+    parser.add_argument('--proxy-store')
     args=parser.parse_args()
     try:
-        result=prepare(Path(args.root),json.loads(args.group),Path(args.authority))
+        result=prepare(Path(args.root),json.loads(args.group),Path(args.authority),proxy_store=args.proxy_store)
     except Exception:
         print(json.dumps({'error':'Group launch refused: no available bound account'}))
         return 1

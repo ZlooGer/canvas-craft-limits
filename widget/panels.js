@@ -47,5 +47,24 @@ window.AgentLimitsPanels = (() => {
       if (!details.open) details.closest('dialog.plugin-sheet[open]')?.close();
     });
   }
-  return {bind, open, active, close: () => active()?.close()};
+  // Single stroke weight for all compact actions. Accessible names stay on the buttons.
+  const paths = {
+    drag: 'M7 5h.2 M13 5h.2 M7 10h.2 M13 10h.2 M7 15h.2 M13 15h.2',
+    edit: 'M4 13l9-9 3 3-9 9-4 1z M11 6l3 3',
+    restore: 'M3 9a7 7 0 1 1 2 6 M3 4v5h5',
+    settings: 'M3 6h4m4 0h6M3 14h7m4 0h3 M7 6a2 2 0 1 0 4 0 2 2 0 1 0-4 0 M10 14a2 2 0 1 0 4 0 2 2 0 1 0-4 0',
+    terminal: 'M3 5l5 5-5 5 M10 15h7',
+    team: 'M7 2h6v5H7z M10 7v3 M4 13v-3h12v3 M1.5 13h5v5h-5z M13.5 13h5v5h-5z'
+  };
+  function icon(button, name) {
+    const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+    svg.setAttribute('viewBox','0 0 20 20');
+    svg.setAttribute('aria-hidden','true');
+    svg.setAttribute('class','action-icon '+name);
+    const line=document.createElementNS(svg.namespaceURI,'path');
+    line.setAttribute('d',paths[name]);
+    svg.append(line);
+    button.replaceChildren(svg);
+  }
+  return {icon, bind, open, active, close: () => active()?.close()};
 })();

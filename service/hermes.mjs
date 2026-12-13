@@ -1,4 +1,7 @@
+import {createProxyService} from './proxy-service.mjs';
 import {createCoordinator} from './coordinator.mjs';
+import {createTerminalNotifications} from './terminal-notifications.mjs';
+import {createWindowsToastSender} from './windows-toast.mjs';
 import { spawn } from 'node:child_process';
 import { createGroups } from './groups.mjs';
 import { createHermesLaunch } from './hermes-launch.mjs';
@@ -316,13 +319,15 @@ export function accountRows(order, usage, emails = new Map()) {
     const metrics = usageById.get(row.id) ?? (counts.get(row.label) === 1 ? usageByLabel.get(row.label) : null);
     return {
       ...row,
-      ...(emails.has(row.id.toLowerCase()) ? { email: emails.get(row.id.toLowerCase()) } : {}),
+      ...(metrics?.email ? {email:metrics.email} : emails.has(row.id.toLowerCase()) ? { email: emails.get(row.id.toLowerCase()) } : {}),
       status: row.status === 'active' && metrics?.status ? metrics.status : row.status,
       fiveHour: metrics?.fiveHour ?? null,
       fiveHourReset: metrics?.fiveHourReset ?? null,
       weekly: metrics?.weekly ?? null,
       weeklyReset: metrics?.weeklyReset ?? null,
       reset: metrics?.reset ?? null,
+      ...(metrics?.bank?{bank:{count:metrics.bank.count,dates:metrics.bank.dates}}:{}),
+      ...(metrics?.proxied?{proxied:true,routeTag:metrics.routeTag,proxyIssue:!!metrics.proxyIssue}:{}),
     };
   });
 }
@@ -422,16 +427,27 @@ export function matchesResetTarget(expected, actual) {
 
 function serve() {
   const cli = createHermesReader();
-  const feed = createFeed(cli.read, Date.now, configuredModel);
+  let proxyService=null;
+  const feed = createFeed(async()=>{
+    if(!proxyService)return cli.read();
+    let rows;
+    try{rows=await proxyService.usage();}
+    catch(error){if(proxyService.active())throw error;return cli.read();}
+    if(!rows.length&&!proxyService.active())return cli.read();
+    const usage=parsePoolUsage(JSON.stringify(rows));
+    return usage.map((row,i)=>({...row,email:rows[i].email,bank:rows[i].bank,routeTag:rows[i].routeTag,proxied:rows[i].proxied===true,proxyIssue:rows[i].proxyIssue===true}));
+  },Date.now,configuredModel);
   const input = createInterface({ input: process.stdin });
   let initialized = false;
   let groups = null, launcher = null, coordinator = null;
+  let terminalNotifications = null, toastSender = null;
   const hostRequests = new Map();
   let closed = false;
   let credits = null;
   let resetTarget = null;
   let resetLabel = null;
   let resetRunning = false;
+  const offers=new Map();
   let creditsPending = false;
   let creditsRequestedAt = null;
   let priorityRunning = false;
@@ -441,7 +457,8 @@ function serve() {
   let orderRequestedAt = null;
   let emails = new Map();
   let identitiesPending = null;
-  let loginChild = null;
+  let loginChild = null, attempt=null;
+  const signingIn=()=>loginChild||['starting','opened'].includes(attempt?.state);
   function readIdentities() {
     if (!identitiesPending) {
       const next = new Map();
@@ -462,6 +479,8 @@ function serve() {
   function close() {
     if (closed) return;
     closed = true;
+    terminalNotifications?.close();
+    toastSender?.close();
     for (const pending of hostRequests.values()) { clearTimeout(pending.timer); pending.reject(new Error('Host closed')); }
     hostRequests.clear();
     loginChild?.kill();
@@ -490,6 +509,8 @@ function serve() {
     if (request.method === 'canvastty.initialize' && request.id === undefined) {
       initialized = request.params?.apiVersion === 2 && request.params?.serviceId === 'hermes-usage';
       if (initialized && typeof request.params.dataDir === 'string' && isAbsolute(request.params.dataDir)) {
+        proxyService=createProxyService({dataDir:request.params.dataDir,install:join(localAppData(),'hermes'),
+          home:hermesHome(),known:accountId=>orderKnown&&order.has(accountId)});
         groups = createGroups(join(request.params.dataDir, 'hermes-groups.json'), async () => {
           if (!orderKnown || orderPending) throw new Error('Account inventory unavailable');
           return [...order.keys()];
@@ -500,19 +521,62 @@ function serve() {
         launcher.tasks=tasks;
         coordinator=createCoordinator({root:join(request.params.dataDir,'hermes-launches'),tasks,groups,launcher,host:(method,params)=>host(method,params,65000)});
         void coordinator.start().catch(()=>process.stderr.write('Plugin coordinator endpoint unavailable\n'));
+        if (process.platform === 'win32' && !terminalNotifications) {
+          toastSender = createWindowsToastSender();
+          terminalNotifications = createTerminalNotifications({host,notify:note=>toastSender.send(note),report:code=>process.stderr.write(code+'\n')});
+          void terminalNotifications.start();
+        }
       }
       return;
     }
     if (request.method === 'canvastty.shutdown' && request.id === undefined) return close();
+    if (request.method === 'canvastty.sessions.event' && request.id === undefined) {
+      if (initialized) terminalNotifications?.observe(request.params);
+      return;
+    }
     if (!Number.isSafeInteger(request.id)) return;
     const { id, method, params } = request;
+    if (method === 'notifications.status' && initialized) return send({id,result:terminalNotifications?.status() ?? {subscribed:false,supported:false}});
     if (!initialized) return send({ id, error: { code: -32000, message: 'Service not initialized' } });
+    if(method==='login.test'&&proxyService){
+      void proxyService.testLogin(params?.route).then(result=>send({id,result}))
+        .catch(()=>send({id,result:{error:'unreachable'}}));
+      return;
+    }
+    if(method==='login.status'){
+      const result=attempt&&attempt.tag===params?.tag?attempt:{state:'expired'};
+      return send({id,result});
+    }
+    if(method==='login.start'&&proxyService){
+      if(signingIn())return send({id,result:{state:'busy'}});
+      if(!params || !(params.direct===true&&params.route===null || params.direct===false&&params.route&&typeof params.route==='object'))
+        return send({id,result:{state:'invalid'}});
+      const tag='Hermes-'+randomUUID();
+      attempt={tag,state:'starting'};
+      void proxyService.login({tag,route:params.route,direct:params.direct},state=>{attempt.state=state;})
+        .then(state=>{
+          attempt.state=state;
+          if(state==='complete'&&!closed){feed.refresh(true);void updateOrder();}
+        }).catch(()=>{attempt.state='failed';});
+      return send({id,result:attempt});
+    }
+    if(typeof method==='string'&&method.startsWith('proxy.')&&proxyService){
+      void proxyService.call(method,params).then(result=>{
+        if(!result.error&&['proxy.set','proxy.remove'].includes(method)){
+          resetTarget=resetLabel=credits=null;
+          creditsRequestedAt=null;
+          feed.refresh(true);
+        }
+        send({id,result});
+      },()=>send({id,error:{code:-32000,message:'Proxy operation unavailable'}}));
+      return;
+    }
     if(method==='canvastty.launch.prepare'){
       void Promise.resolve().then(()=>launcher.contribute(params)).then(result=>send({id,result}),()=>send({id,result:{refuse:{reason:'Task/group launch is not owner-approved or its trusted context is invalid.'}}}));return;
     }
     if(method==='coordinator.launch'){
       void Promise.resolve().then(async()=>{if(!coordinator)throw new Error('Coordinator unavailable');await coordinator.start();return launcher.launchCoordinator(params);})
-        .then(result=>send({id,result}),()=>send({id,error:{code:-32000,message:'Запуск координатора плагина не подтверждён; автоматического повтора нет.'}}));return;
+        .then(result=>send({id,result}),()=>send({id,error:{code:-32000,message:'Запуск оркестратора плагина не подтверждён; автоматического повтора нет.'}}));return;
     }
     // This stdin is the host service channel. The MCP relay has no owner mutation method.
     if(method==='task.list'||method==='task.approve'){
@@ -550,7 +614,9 @@ function serve() {
       return;
     }
     if (method === 'profile.login' && params == null) {
-      if (loginChild) return send({ id, result: { state: 'pending' } });
+      // An outdated widget must not silently open the user's default browser.
+      if(proxyService)return send({id,error:{code:-32602,message:'Use the Hermes sign-in card'}});
+      if (signingIn()) return send({ id, result: { state: 'pending' } });
       const env = { ...process.env, HERMES_HOME: hermesHome(), PYTHONUNBUFFERED: '1', NO_COLOR: '1' };
       delete env.ELECTRON_RUN_AS_NODE;
       const child = spawn(join(localAppData(), 'hermes', 'bin', 'hermes.exe'),
@@ -586,9 +652,23 @@ function serve() {
       });
       return;
     }
+    if(method==='reset.redeem'&&params?.accountId){
+      const offer=offers.get(params.accountId);
+      const current=feed.get();
+      const entry=current.accounts.find(a=>a.id===params.accountId);
+      if(!offer||offer.used||resetRunning||priorityRunning||params.confirmed!==true||params.offer!==offer.id||
+         !entry?.bank||!current.freshForMs||entry.bank.stamp!==offer.stamp||entry.bank.count<1)
+        return send({id,result:{outcome:'targetChanged'}});
+      offer.used=true;resetRunning=true;
+      void proxyService.redeem({accountId:entry.id,stamp:offer.stamp,confirmed:true,requestId:offer.id})
+        .then(result=>send({id,result:{outcome:result.outcome||'unconfirmed'}}),
+              ()=>send({id,result:{outcome:'unconfirmed'}}))
+        .finally(()=>{resetRunning=false;feed.refresh(true);});
+      return;
+    }
     if (method === 'reset.redeem') {
       const label = params?.label;
-      if (resetRunning || priorityRunning || creditsPending || !resetTarget || !resetLabel || label !== resetLabel ||
+      if (proxyService?.active() || resetRunning || priorityRunning || creditsPending || !resetTarget || !resetLabel || label !== resetLabel ||
           !feed.get().accounts.some(row => row.label === label)) {
         return send({ id, error: { code: -32602, message: 'Reset unavailable' } });
       }
@@ -653,9 +733,9 @@ function serve() {
     if (method === 'usage.refresh' && !orderPending && !priorityRunning &&
         (orderRequestedAt === null || Date.now() - orderRequestedAt >= MIN_INTERVAL)) {
       void updateOrder();
-      void readIdentities().catch(() => {});
+      if(!proxyService)void readIdentities().catch(() => {});
     }
-    if (cli.supportsUsage() && !resetRunning &&
+    if (!proxyService?.active() && cli.supportsUsage() && !resetRunning &&
         (creditsRequestedAt === null || (method === 'usage.refresh' && Date.now() - creditsRequestedAt >= MAX_AGE))) {
       creditsRequestedAt = Date.now();
       creditsPending = true;
@@ -668,10 +748,21 @@ function serve() {
     }
     const snapshot = method === 'usage.refresh' ? feed.refresh() : feed.get();
     const accounts = accountRows(order, snapshot.accounts, emails);
+    for(const entry of accounts){
+      const current=snapshot.accounts.find(a=>a.id===entry.id);
+      if(!current?.bank?.count||!snapshot.freshForMs)continue;
+      let offer=offers.get(entry.id);
+      if(!offer||offer.stamp!==current.bank.stamp||offer.check!==snapshot.checkedAt){
+        offer={id:randomUUID(),stamp:current.bank.stamp,used:false,check:snapshot.checkedAt};
+        offers.set(entry.id,offer);
+      }
+      if(!offer.used&&!resetRunning)entry.bank.offer=offer.id;
+    }
+    if(proxyService?.active())resetTarget=resetLabel=credits=null;
     const status = orderPending ? 'loading' : orderKnown && !accounts.length ? 'noAccounts'
       : orderKnown && snapshot.status === 'unsupported' ? 'accountsOnly' : snapshot.status;
     send({ id, result: { ...snapshot, status, credits, creditsPending, orderPending, orderKnown,
-      identitiesPending: Boolean(identitiesPending),
+      proxyMode:!!proxyService?.active(), identitiesPending: Boolean(identitiesPending),
       canRedeemReset: Boolean(resetTarget && !creditsPending && !resetRunning),
       accounts,
     } });

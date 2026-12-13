@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.6.0 installed review snapshot — 2026-12-13
+
+- Publishes 63 byte-identical runtime files from the explicitly selected installed 2.6.0 plugin, including background/team/stage-relay/sign-in/proxy and notification code.
+- Excludes private agent rules and the machine host contract; this draft snapshot is NOT a portable install-ready release. No main/merge/tag/release update.
+- Publication checks: 16 Python AST parses, 33 JS syntax checks, 7 manifest entries and 14 local HTML asset references. Actual manifest widget entry and three tabs pass a headless smoke check with synthetic host/account boundaries, no JS errors or external requests.
+- Full/live acceptance is not established; old test counts are not carried forward. File hashes, privacy exclusions and qualification barriers: docs/SNAPSHOT-2.6.0.md.
+
+## Historical entries (2.3.0 and earlier)
+
 ## Review candidate update: plugin-owned coordinator (December 10, 2026)
 
 Adds an ordinary group-bound Hermes coordinator, owner-approved worker tasks, typed MCP operations, durable same-worker WAIT/resume and task-bound SQLite result reading. It does not use CanvasTTY's native orchestrator role or expose raw host control to the model. Includes previous browser-optional launch, readable Terminal action, pending-inventory and narrowly scoped owned-hook approval fixes, plus the long-Unicode-result buffer fix.

@@ -15,7 +15,7 @@ export async function launchTerminal(pool, host, params) {
   const folder = await realpath(cwd);
   if (!(await stat(folder)).isDirectory()) throw fail();
   const options = { accountId, ...(groupId ? { groupId } : {}) };
-  const ready = await pool.prepare({ provider: 'codex', chosen: true, options });
+  const ready = await pool.prepare({ provider: 'codex', chosen: true, environment: { pluginId, kind: 'codex-account' }, options });
   if (!ready?.env?.CODEX_HOME) throw fail();
   const result = await host('sessions.create', { provider: 'codex', profile: 'normal', cwd: folder, title: title.trim(),
     environment: { pluginId, kind: 'codex-account', options }, launchOptions: { [pluginId]: options } });

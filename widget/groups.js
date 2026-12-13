@@ -7,11 +7,13 @@ window.AgentLimitsGroups = function ({ panel, commands, rpc, t, accounts, change
   window.AgentLimitsPanels.bind(box);
   let state = null, busy = false, rendered = '', signature = '', pendingRefresh = false, draftName = '', editingGroupId = null;
   const memberDrafts = new Map(), metadataDrafts = new Map(), launching = new Set();
+  const teamDrafts = new Map();
+  let teamMode=false;
   const taskDrafts = new Map(); let taskState = {sessions:[],tasks:[]};
   let resetRemoval = () => {};
   const palette = { mint: '#91d3bc', lavender: '#c2b6d7', blue: '#91bdf0', sand: '#d8bd8b', rose: '#d3a2be' };
   const create = document.createElement('button'); create.type = 'button'; create.disabled = true; create.textContent = t('Создать группу');
-  create.onclick = () => { if (busy) return; editingGroupId = null; panel.prepend(box); draw(); window.AgentLimitsPanels.open(box, create); };
+  create.onclick = () => { if (busy) return; teamMode=false; editingGroupId = null; panel.prepend(box); draw(); window.AgentLimitsPanels.open(box, create); };
   if (commands) commands.insertBefore(create, commands.querySelector('[data-field="refresh"]'));
   const node = (tag, text) => { const e = document.createElement(tag); if (text) e.textContent = text; return e; };
   async function mutate(method, params) {
@@ -52,49 +54,135 @@ window.AgentLimitsGroups = function ({ panel, commands, rpc, t, accounts, change
     creation.append(name, button(t('Создать группу'), () => void mutate('group.add', { name: name.value }))); body.append(creation);
     if (focused && !busy) { name.focus({ preventScroll: true }); name.setSelectionRange(...selection); }
     const group = state.groups.find(g => g.id === editingGroupId);
-    if (!group) return;
-    body.append(node('h3', group.name));
+    if (!group) { summary.textContent=t('Создать группу');box.classList.remove('team-mode');return; }
+    summary.textContent=teamMode?(/^(?:оркестратор|координатор)( плагина)?$/iu.test(group.name.trim())?'Оркестратор плагина':'Оркестратор · '+group.name):t('Настройки группы');
+    box.classList.toggle('team-mode',teamMode);
+    if(!teamMode){
+      const title=node('h3',group.name);
+      if(launch)title.append(node('small','Hermes · gpt-6.1-sol'));
+      body.append(title);
+    }
     if (launch) {
-      const advanced = node('details'); advanced.className = 'group-orchestration';
-      advanced.append(node('summary', 'Координатор и задачи')); body.append(advanced);
-      if (coordinate) {
-        const start = button('Запустить координатор на этой группе', async () => {
-          if (launching.has(group.id)) return; launching.add(group.id); start.disabled = true;
-          try { await coordinate(group.id); } catch { report(); }
-          finally { launching.delete(group.id); start.disabled = false; }
+      if (coordinate&&teamMode) {
+        const draft=teamDrafts.get(group.id) || {ids:new Set(),cwd:'',limit:1};
+        teamDrafts.set(group.id,draft);
+        const boxTeam=node('fieldset');
+        boxTeam.className='team-picker';
+        boxTeam.append(node('legend','Кому поручить работу?'));
+        const hint=node('p','Отметь группы исполнителей. Без выбора окно работает только со своей группой.');
+        boxTeam.append(hint);
+        const choices=state.groups.filter(g=>g.id!==group.id);
+        const unique=g=>g.accountIds.length>0&&g.accountIds.every(id=>state.groups.filter(other=>other.accountIds.includes(id)).length===1);
+        const selected=()=>choices.filter(g=>draft.ids.has(g.id)).map(g=>g.id);
+        const folder=node('input'); folder.type='text'; folder.placeholder='Полный путь к папке проекта';
+        folder.setAttribute('aria-label','Папка командного проекта');folder.value=draft.cwd;
+        const limit=node('input');limit.type='number';limit.min='1';limit.step='1';
+        limit.setAttribute('aria-label','Одновременных исполнителей');
+        const settings=node('div');settings.className='team-settings';
+        const parallel=node('label','Одновременно');parallel.append(limit);parallel.className='parallelism';
+        const destination=node('label','Папка проекта');destination.className='project-folder';destination.append(folder);
+        settings.append(destination,parallel,node('p','В эту папку попадут проверенные изменения. Проверка выполняется в отдельной сессии.'));
+        const status=node('p');status.setAttribute('role','status');
+        const start=button('Запустить',async()=>{
+          if(launching.has(group.id))return;
+          const groupIds=selected();
+          launching.add(group.id);start.disabled=true;
+          status.textContent='Создаю окно…';
+          try {
+            await coordinate(group.id,groupIds.length?{groupIds,cwd:draft.cwd.trim(),parallelism:draft.limit}:{});
+            draft.ids.clear();draft.cwd='';draft.limit=1;folder.value='';
+            for(const input of boxTeam.querySelectorAll('input[type=checkbox]'))input.checked=false;
+            status.textContent='Готово. Напиши задачу в новом терминале.';
+            start.hidden=true;settings.hidden=true;
+            for(const e of boxTeam.querySelectorAll('label,legend,p:not([role])'))e.hidden=true;
+          } catch {
+            status.textContent='Запуск не подтверждён. Проверь папку и доступ групп перед повтором.';
+            report();
+          } finally {launching.delete(group.id);syncTeam();}
         });
-        start.className = 'group-coordinator'; start.disabled = !group.accountIds.length;
-        advanced.append(node('p', 'Координатор плагина работает на аккаунтах этой группы и управляет согласованными задачами. Встроенную роль CanvasTTY выбирать не нужно.'), start,
-          button('Обновить список координаторов', async () => { try { await refresh(); draw(); } catch { report(); } }));
+        function syncTeam() {
+          const n=selected().length;
+          settings.hidden=!n||start.hidden;
+          parallel.hidden=n<2;
+          start.textContent=n?'Запустить команду':'Запустить в своей группе';
+          limit.max=String(Math.max(1,n));
+          draft.limit=Math.max(1,Math.min(n,Math.trunc(draft.limit)||1));
+          limit.value=String(draft.limit);
+          start.disabled=launching.has(group.id)||!group.accountIds.length||n>12||!!(n&&!draft.cwd.trim());
+          if(n>12)status.textContent='Можно выбрать до 12 групп.';
+        }
+        folder.oninput=()=>{draft.cwd=folder.value;syncTeam();};
+        limit.onchange=()=>{draft.limit=Number(limit.value);syncTeam();};
+        for(const target of choices) {
+          const row=node('label');
+          const input=node('input');input.type='checkbox';
+          input.disabled=!unique(group)||!unique(target)||target.allowNewTasks!==true;
+          if(input.disabled)draft.ids.delete(target.id);
+          input.checked=draft.ids.has(target.id);
+          input.onchange=()=>{
+            const all=draft.limit===Math.max(1,selected().length);
+            if(input.checked)draft.ids.add(target.id);else draft.ids.delete(target.id);
+            if(all)draft.limit=Math.max(1,selected().length);
+            status.textContent='';syncTeam();
+          };
+          const reason=!unique(group)||!unique(target)?'Нужны отдельные аккаунты':target.allowNewTasks!==true?'Запрещены новые задачи':target.accountIds.length+' акк.';
+          row.append(input,node('span',target.name),node('small',reason));boxTeam.append(row);
+        }
+        if(!choices.length)hint.textContent='Сейчас доступна только эта группа. Для совместной работы создай ещё одну группу с отдельными аккаунтами.';
+        if(choices.some(g=>!g.allowNewTasks))boxTeam.append(node('p','Чтобы выбрать недоступную группу, разреши приём задач в её настройках.'));
+        start.className='group-coordinator';syncTeam();
+        boxTeam.append(settings,start,status);
+        body.replaceChildren(boxTeam);
+        const live=taskState.sessions.filter(s=>s.groupId===group.id);
+        if(live.length){
+          const activity=node('details');activity.className='active-team';
+          activity.append(node('summary','Открытые окна · '+live.length));
+          for(const session of live){
+            const info=node('p',session.plan?.goal?.slice(0,160)||session.label);
+            const done=session.plan?.units?.filter(u=>taskState.tasks.some(t=>t.taskId===u.taskId&&t.state==='DONE')).length||0;
+            if(session.plan)info.append(node('strong',' · '+done+' из '+session.plan.units.length));
+            activity.append(info);
+          }
+          body.append(activity);
+        }
+        return;
       }
+      const advanced = node('details'); advanced.className='group-orchestration';
+      advanced.append(node('summary','Дополнительно · ручное назначение'));
+      const permissions=node('div');permissions.className='group-permissions';
       const permission = node('input'); permission.type = 'checkbox'; permission.checked = group.allowNewTasks === true;
       permission.setAttribute('aria-label', 'Разрешить НОВЫЕ задачи оркестратора');
       permission.onchange = () => void mutate('group.update', { groupId: group.id, allowNewTasks: permission.checked });
-      const label = node('label'); label.append(permission, document.createTextNode('Разрешить НОВЫЕ задачи оркестратора'));
-      advanced.append(label, node('p', 'Выключение не останавливает текущую работу и не запрещает ручной Терминал.'));
-      advanced.append(node('h3', 'Согласование владельцем: задача → батарейка'));
+      const label = node('label'); label.append(permission, document.createTextNode('Принимать задачи от оркестратора'));
+      permissions.append(label,node('p','Разрешение действует для новых задач. Текущие продолжат работу.'));
+      body.append(permissions,advanced);
       const taskDraft=taskDrafts.get(group.id)||{taskId:'',prompt:'',sessionId:taskState.sessions[0]?.sessionId||'',cwd:taskState.sessions[0]?.cwd||''};
       const sessions=node('select');sessions.setAttribute('aria-label','Оркестратор задачи');
-      for(const session of taskState.sessions){const option=node('option',session.label || session.sessionId+' · своя группа '+session.groupId);option.value=session.sessionId;sessions.append(option);}
-      sessions.value=taskDraft.sessionId;sessions.onchange=()=>{taskDraft.sessionId=sessions.value;taskDrafts.set(group.id,taskDraft);};
+      const permitted=taskState.sessions.filter(s=>s.groupId===group.id||s.grant?.ids.includes(group.id));
+      if(!permitted.some(s=>s.sessionId===taskDraft.sessionId)) {
+        taskDraft.sessionId=permitted[0]?.sessionId||'';
+        taskDraft.cwd=permitted[0]?.cwd||'';
+      }
+      for(const session of permitted){const option=node('option',session.label || session.sessionId+' · своя группа '+session.groupId);option.value=session.sessionId;sessions.append(option);}
+      sessions.value=taskDraft.sessionId;sessions.onchange=()=>{taskDraft.sessionId=sessions.value;cwd.value=taskDraft.cwd=permitted.find(s=>s.sessionId===sessions.value)?.cwd||"";taskDrafts.set(group.id,taskDraft);};
       const taskId=node('input');taskId.maxLength=80;taskId.setAttribute('aria-label','ID согласованной задачи');taskId.value=taskDraft.taskId;
       const prompt=node('textarea');prompt.maxLength=8192;prompt.setAttribute('aria-label','Задача владельца');prompt.value=taskDraft.prompt;
       const cwd=node('input');cwd.setAttribute('aria-label','Рабочая папка задачи');cwd.value=taskDraft.cwd;
       for(const [input,key] of [[taskId,'taskId'],[prompt,'prompt'],[cwd,'cwd']])input.oninput=()=>{taskDraft[key]=input.value;taskDrafts.set(group.id,taskDraft);};
-      const approve=button('Владелец: согласовать задачу на этой батарейке',()=>void mutate('task.approve',{
+      const approve=button('Назначить задачу этой группе',()=>void mutate('task.approve',{
         taskId:taskDraft.taskId,sessionId:taskDraft.sessionId,groupId:group.id,prompt:taskDraft.prompt,cwd:taskDraft.cwd,
         ...(taskState.tasks.find(t=>t.taskId===taskDraft.taskId)?{expectedRevision:taskState.tasks.find(t=>t.taskId===taskDraft.taskId).revision}:{})
       }));
-      approve.disabled=!taskState.sessions.length||group.allowNewTasks!==true;
+      approve.disabled=!permitted.length||group.allowNewTasks!==true;
       const field = (text, control) => { const label = node('label'); label.className = 'group-field'; label.append(node('span', text), control); return label; };
-      if (!taskState.sessions.length) {
-        const empty = node('option', 'Нет запущенного координатора'); empty.value = ''; sessions.append(empty);
-        advanced.append(node('p', 'Сначала запустите координатор кнопкой выше. Обычный «Терминал» остаётся отдельным агентом.'));
+      if (!permitted.length) {
+        const empty = node('option', 'Нет оркестратора с доступом'); empty.value = ''; sessions.append(empty);
+        advanced.append(node('p', 'Для ручного назначения нужен оркестратор с доступом к этой группе.'));
       }
-      for (const control of [sessions, taskId, prompt, cwd]) control.disabled = !taskState.sessions.length;
+      for (const control of [sessions, taskId, prompt, cwd]) control.disabled = !permitted.length;
       taskId.placeholder = 'Например: task-1'; prompt.placeholder = 'Что нужно сделать'; cwd.placeholder = 'Полный путь к рабочей папке';
       advanced.append(field('Оркестратор задачи', sessions), field('ID согласованной задачи', taskId), field('Задача владельца', prompt), field('Рабочая папка задачи', cwd), approve);
-      for(const task of taskState.tasks.filter(t=>t.groupId===group.id))advanced.append(node('p',`${task.taskId} · ${task.state} · r${task.revision}`));
+      for(const task of taskState.tasks.filter(t=>t.groupId===group.id&&!t.teamId))advanced.append(node('p',`${task.taskId} · ${task.state} · r${task.revision}`));
     }
     const metadata = metadataDrafts.get(group.id) ?? { name: group.name, color: group.color || 'mint', orientation: group.orientation || '' };
     const rename = node('input'); rename.maxLength = 60; rename.value = metadata.name;
@@ -110,7 +198,7 @@ window.AgentLimitsGroups = function ({ panel, commands, rpc, t, accounts, change
       groupId: group.id, name: metadata.name, color: metadata.color
     })));
     body.append(node('p', t('Очередь запуска и положение карточек на доске изменяются отдельно.')));
-    body.append(node('h3', t('Приоритет запуска: первый в списке используется первым.')));
+    body.append(node('h3', 'Порядок запуска'));
     const rows = accounts();
     const list = node('ol');
     for (const [index, id] of group.accountIds.entries()) {
@@ -138,6 +226,8 @@ window.AgentLimitsGroups = function ({ panel, commands, rpc, t, accounts, change
       const ids = [...expectedAccountIds.filter(id => !rows.some(row => row.id === id) || chosen.includes(id)), ...chosen.filter(id => !expectedAccountIds.includes(id))];
       void mutate('group.update', { groupId: group.id, accountIds: ids, expectedAccountIds });
     }));
+    const extras=body.querySelector('.group-orchestration');
+    if(extras)body.append(extras);
     body.append(button(t('Отменить изменения'), () => { memberDrafts.delete(group.id); metadataDrafts.delete(group.id); draw(); box.open = false; }));
     let armedAt = null;
     const remove = button(t('Удалить группу'), event => {
@@ -186,7 +276,7 @@ window.AgentLimitsGroups = function ({ panel, commands, rpc, t, accounts, change
   window.addEventListener('blur', cancelDrag);
   function decorate(card, row, group = null) {
     card.dataset.accountId = row.id; card.dataset.sourceGroupId = group?.id || '';
-    const grip = button('⠿', () => {}); grip.className = 'group-drag';
+    const grip = button('', () => {}); grip.className = 'group-drag'; window.AgentLimitsPanels.icon(grip,'drag');
     grip.setAttribute('aria-label', t('Сгруппировать аккаунт {0}', [row.name || row.email || row.id]));
     grip.title = t('Перетащите к краю карточки; для клавиатуры используйте состав группы');
     grip.addEventListener('keydown', event => {
@@ -320,7 +410,8 @@ window.AgentLimitsGroups = function ({ panel, commands, rpc, t, accounts, change
   const board = window.AgentLimitsBoard;
   const surface = panel.querySelector('[data-field="accounts"]');
   const groupPanels = node('div'); groupPanels.className = 'group-panels'; surface.before(groupPanels);
-  let boardCells = {}, columns = 1;
+  let boardCells = {}, columns = 1, paintedGeometry = null;
+  const titleMeasure=document.createElement('canvas').getContext('2d');
   function boardGeometry() {
     const rect = surface.getBoundingClientRect(), card = surface.querySelector('.account[data-cell]')?.getBoundingClientRect();
     const style = getComputedStyle(surface);
@@ -329,9 +420,16 @@ window.AgentLimitsGroups = function ({ panel, commands, rpc, t, accounts, change
   }
   function measureBoard() {
     columns = getComputedStyle(surface).gridTemplateColumns.match(/\d+(?:\.\d+)?px/g)?.length || 1;
+    const geometry=boardGeometry();
+    if (drag) {
+      if (drag.geometry !== geometry) cancelDrag();
+      return;
+    }
+    // A render replaces the SVG. Pointer events alone never need to rebuild it.
+    if (paintedGeometry===geometry && surface.querySelector('.region-layer')) return;
     surface.style.setProperty('--board-columns', columns);
-    if (drag && drag.geometry !== boardGeometry()) { cancelDrag(); return; }
     drawRegions();
+    paintedGeometry=geometry;
   }
   function drawRegions() {
     surface.querySelector('.region-layer')?.remove();
@@ -346,14 +444,25 @@ window.AgentLimitsGroups = function ({ panel, commands, rpc, t, accounts, change
       const edges = board.edges(slots, columns);
       if (!edges.length) continue;
       const container = panel.querySelector(`.account-group[data-group-id="${group.id}"]`);
+      let tab=null;
       if (container) {
         const row = Math.min(...slots.map(cell => Math.floor(cell / columns)));
         const anchor = cards.filter(c => c.dataset.sourceGroupId === group.id && Math.floor(Number(c.dataset.cell) / columns) === row)
           .sort((a,b) => Number(a.dataset.cell) - Number(b.dataset.cell))[0];
         const bounds = surface.getBoundingClientRect(), rect = anchor.getBoundingClientRect();
-        const scale = bounds.width / parseFloat(getComputedStyle(surface).width), width = rect.width / scale + 18;
+        const scale = bounds.width / parseFloat(getComputedStyle(surface).width);
+        const col=Number(anchor.dataset.cell)%columns;
+        let run=1;
+        while(col+run<columns&&slots.includes(row*columns+col+run))run++;
+        const available=metrics.width+18+(run-1)*(metrics.width+metrics.gapX);
         container.dataset.region = 'true';
-        Object.assign(container.style, {left:`${(rect.left-bounds.left)/scale-9}px`,top:`${(rect.top-bounds.top)/scale-32}px`,width:`${width}px`});
+        // Flex scrollWidth includes surplus space. Measure only the actual label.
+        const titleStyle=getComputedStyle(container.querySelector('h2'));
+        titleMeasure.font=titleStyle.fontWeight+' '+titleStyle.fontSize+' '+titleStyle.fontFamily;
+        const natural=Math.ceil(titleMeasure.measureText(group.name).width)+132;
+        const width=Math.min(available,Math.max(metrics.width+18,Math.min(385,natural)));
+        tab={row,col,width,height:26};
+        Object.assign(container.style, {left:`${(rect.left-bounds.left)/scale-9}px`,top:`${(rect.top-bounds.top)/scale-35}px`,width:`${width}px`});
         if (container.parentElement !== surface) {
           const focused = container.contains(document.activeElement) ? document.activeElement : null;
           const selection = focused && typeof focused.setSelectionRange === 'function' && focused.selectionStart !== null ? [focused.selectionStart, focused.selectionEnd] : null;
@@ -365,7 +474,7 @@ window.AgentLimitsGroups = function ({ panel, commands, rpc, t, accounts, change
       path.classList.add('region-contour'); path.dataset.regionGroupId = group.id;
       path.dataset.selected = String(state.selected === group.id);
       path.dataset.edges = JSON.stringify(edges);
-      path.setAttribute('d', board.contours(slots, columns, metrics.width, metrics.height, metrics.gapX, metrics.gapY).join(' '));
+      path.setAttribute('d', board.contours(slots, columns, metrics.width, metrics.height, metrics.gapX, metrics.gapY,tab).join(' '));
       const color=palette[group.color || 'mint'];
       path.setAttribute('stroke', color); path.setAttribute('fill', color); path.setAttribute('fill-rule','evenodd'); svg.append(path);
     }
@@ -398,11 +507,32 @@ window.AgentLimitsGroups = function ({ panel, commands, rpc, t, accounts, change
         terminal.className = 'group-terminal'; terminal.disabled = launching.has(group.id) || !group.accountIds.length;
         terminal.setAttribute('aria-label', t('Терминал')); header.append(terminal);
       }
-      const edit = () => { if (busy) return; editingGroupId = group.id; draw(); container.append(box); window.AgentLimitsPanels.open(box, document.activeElement); };
+      const edit = () => { if (busy) return; teamMode=false; editingGroupId = group.id; draw(); container.append(box); window.AgentLimitsPanels.open(box, document.activeElement); };
+      if(launch&&coordinate){
+        const actions=node('div'); actions.className='group-launch-actions';
+        const teamButton=button('Оркестратор',event=>{
+          if(busy||launching.has(group.id))return;
+          teamMode=true;editingGroupId=group.id;teamDrafts.delete(group.id);
+          draw();container.append(box);window.AgentLimitsPanels.open(box,event.currentTarget);
+          void refresh().then(()=>{
+            if(box.open&&teamMode&&editingGroupId===group.id&&!teamDrafts.get(group.id)?.ids.size&&!launching.has(group.id)&&!body.querySelector('.group-coordinator[hidden]'))draw();
+          }).catch(report);
+        });
+        teamButton.className='open-team';teamButton.disabled=!group.accountIds.length;
+        teamButton.title='Оркестратор · разделить задачу между группами';
+        teamButton.setAttribute('aria-label','Оркестратор');
+        const {icon}=window.AgentLimitsPanels;
+        const term=header.querySelector('.group-terminal');
+        term.title='Терминал · запустить Hermes на этой группе';
+        icon(term,'terminal');
+        icon(teamButton,'team');
+        actions.append(header.querySelector('.group-terminal'),teamButton);
+        header.append(actions);
+      }
       const rename = () => { edit(); const input = body.querySelector('[aria-label="'+t('Новое название группы')+'"]'); input?.focus({preventScroll:true}); input?.select(); };
-      const title = header.querySelector('h2'); title.tabIndex = 0; title.ondblclick = rename; title.onkeydown = event => { if (event.key === 'F2' || event.key === 'Enter') { event.preventDefault(); rename(); } };
-      const pencil = button('✎', rename); pencil.className = 'group-rename'; pencil.setAttribute('aria-label',t('Переименовать группу')); pencil.title = t('Переименовать группу'); header.append(pencil);
-      const add = button('⚙', edit); add.className = 'group-edit group-settings'; add.setAttribute('aria-label',t('Состав группы')); add.title = t('Настройки группы'); header.append(add);
+      const title = header.querySelector('h2'); title.title=group.name; title.tabIndex = 0; title.ondblclick = rename; title.onkeydown = event => { if (event.key === 'F2' || event.key === 'Enter') { event.preventDefault(); rename(); } };
+      const pencil = button('', rename); pencil.className = 'group-rename'; pencil.setAttribute('aria-label',t('Переименовать группу')); pencil.title = t('Переименовать группу'); window.AgentLimitsPanels.icon(pencil,'edit'); header.append(pencil);
+      const add = button('', edit); add.className = 'group-edit group-settings'; add.setAttribute('aria-label',t('Состав группы')); add.title = t('Настройки группы'); window.AgentLimitsPanels.icon(add,'settings'); header.append(add);
       container.append(header); if (editingGroupId === group.id && !box.closest('dialog[open]')) container.append(box);
       return container;
     });

@@ -1,5 +1,20 @@
 # Agent Limits for CanvasTTY
 
+## Current branch: installed 2.6.0 snapshot — December 13, 2026
+
+This update publishes the owner's installed 2.6.0 plugin, not the older 2.3.0 source candidate. It remains a review snapshot in draft PR #1; main and stable releases are unchanged.
+
+63 runtime files retain the installed bytes: widget, services, Hermes provider, group workflow plugins and the existing native helper. The code includes background jobs, team workflows, stage relay, sign-in UI and per-account proxy routes; presence is not a new functional acceptance claim.
+
+The private `hermes-provider/group-policy/AGENTS.md` and machine-specific `hermes-provider/host-bridge-contract.json` are deliberately excluded. No credentials, account state, proxy passwords, group data, local settings, logs or backups are included. Launch code requires both excluded files; the contract example is not executable or automatically expanded. This branch is therefore NOT a portable, install-ready package. Do not overwrite a working installation without separately preparing and qualifying your own configuration.
+
+See [snapshot scope and checks](docs/SNAPSHOT-2.6.0.md), the [file manifest](docs/SNAPSHOT-2.6.0.files.json) and [NOT_READY.txt](NOT_READY.txt). Historical tests and screenshots do not prove 2.6.0 behavior. Native trust must not be bypassed; no automatic restart is performed.
+
+---
+## Historical documentation for 2.3.0 and earlier
+
+The following installation instructions for main and previous test results are retained as history, not instructions or acceptance evidence for the 2.6.0 snapshot.
+
 ## Review candidate update: plugin-owned coordinator (December 10, 2026)
 
 Adds an ordinary group-bound Hermes coordinator, owner-approved worker tasks, typed MCP operations, durable same-worker WAIT/resume and task-bound SQLite result reading. It does not use CanvasTTY's native orchestrator role or expose raw host control to the model. Includes previous browser-optional launch, readable Terminal action, pending-inventory and narrowly scoped owned-hook approval fixes, plus the long-Unicode-result buffer fix.

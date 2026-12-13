@@ -1,10 +1,11 @@
-NOT A STABLE RELEASE. DRAFT REVIEW SNAPSHOT ONLY.
-Plugin-owned coordinator is implemented; installed offline integration: 4 PASS, 0 FAIL, 0 SKIP.
-Host sessions and physical provider were synthetic boundaries; stock Hermes PTYs were real.
-Owner still sees old orchestration UI; task inputs are disabled without a running coordinator.
-Live UI activation, real provider WAIT/reset/resume and final owner acceptance are unresolved.
-Machine-qualified host-bridge-contract.json is deliberately NOT published.
-host-bridge-contract.example.json is a non-executable review example, not runtime configuration.
-Thus this branch is NOT a portable/self-contained install-ready package; qualify a local contract first.
-CanvasTTY/Hermes core and native/job-control.exe are unchanged.
-Do not merge or publish as stable before the open acceptance criteria are satisfied.
+NOT A STABLE RELEASE. INSTALLED 2.6.0 REVIEW SNAPSHOT ONLY (2026-12-13).
+The owner explicitly authorized publishing the installed plugin without personal data or local settings.
+63 runtime files are preserved byte-for-byte; see docs/SNAPSHOT-2.6.0.files.json.
+Deliberately excluded: hermes-provider/host-bridge-contract.json and hermes-provider/group-policy/AGENTS.md.
+Both files are required by the launch path. The example contract is non-executable and is not expanded automatically.
+This branch is NOT portable, self-contained or install-ready. Local configuration must be separately prepared and qualified.
+No auth stores, accounts, groups, proxy passwords, logs, backups or host settings are included.
+Publication-specific syntax, manifest, privacy and downloaded-commit checks are distinct from product acceptance.
+Old 2.3.0 tests/screenshots are historical, not 2.6.0 test results. Full live GUI/provider/WAIT/reset/resume acceptance is not established by this upload.
+The existing native/job-control.exe is unchanged from the fetched PR base; no rebuild/reproducibility claim is added.
+No main update, merge, tag, stable release, host/core modification, desktop interaction or application restart is authorized by this snapshot.

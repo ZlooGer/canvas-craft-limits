@@ -107,7 +107,7 @@ const source = codex ? 'Codex' : craft ? 'CraftAnything' : 'Hermes';
 const rpc = (method, params) => host.service.request(codex ? 'codex-usage' : craft ? 'craft-usage' : 'hermes-usage', method, params);
 const visible = () => !panel.hidden && !document.hidden;
 const dateFormat = dateFormatter({ dateStyle: 'short', timeStyle: 'medium' });
-const resetFormat = dateFormatter({ dateStyle: 'short', timeStyle: 'short' });
+const resetFormat = dateFormatter({day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
 const statusText = {
   empty: t("Нет данных. Нажмите «Обновить»."),
   loading: t("Получаем данные из Hermes…"),
@@ -136,7 +136,7 @@ const defaultNameKey = 'account-display-numbers-by-id';
 const billingKey = codex ? 'codex-account-subscription-end-dates' : craft ? 'craft-account-subscription-end-dates' : 'account-subscription-end-dates';
 const billing = new Map();
 const billingFormat = dateFormatter({ dateStyle: 'short', timeZone: 'UTC' });
-let confirmingReset = null;
+
 let applyingReset = false;
 let confirmingRemoval = null;
 let removing = false;
@@ -145,7 +145,7 @@ const groupControls = !craft || codex ? window.AgentLimitsGroups({
   panel, commands, rpc, t, accounts: () => last.accounts, changed: () => sync('usage.get'), redraw: () => draw(last),
   inventoryReady: () => craft || codex || (last.orderKnown === true && !last.orderPending),
   launch: !craft && !codex ? groupId => rpc('terminal.launch', {groupId}) : null,
-  coordinate: !craft && !codex ? groupId => rpc('coordinator.launch', {groupId}) : null,
+  coordinate: !craft && !codex ? (groupId,options={}) => rpc('coordinator.launch', {groupId,...options}) : null,
   report: () => { void recordError(source, '', 'action'); action.textContent = t("Не удалось выполнить действие. Проверьте разрешение нативного сервиса."); },
 }) : null;
 const relayPanels = new Map();
@@ -156,6 +156,8 @@ const orphanRelay = codex ? window.AgentLimitsRelay({ panel, rpc, t,
 const relayControls = codex ? {
   mount() {
     const groups = groupControls.all();
+    // Reserve room before the first SVG measurement, even when the relay is in a dialog.
+    accounts.classList.toggle('has-relay',groups.some(group=>group.accountIds.length>0));
     for (const id of relayPanels.keys()) if (!groups.some(g => g.id === id)) relayPanels.delete(id);
     for (const container of panel.querySelectorAll('.group-panels > .account-group')) {
       const id = container.dataset.groupId;
@@ -210,7 +212,7 @@ function metric(label, used, period, resetAt, svg, values) {
   block.append(element('dt', label), amount);
   if (Number.isFinite(resetAt)) {
     const resetTime = element('dd', t("Сброс {0}", [resetFormat.format(resetAt)]));
-    resetTime.className = 'metric-reset';
+    resetTime.className = 'metric-reset';resetTime.title=dateFormat.format(resetAt);
     block.append(resetTime);
   }
   return block;
@@ -272,6 +274,149 @@ function daysLeft(value, today = new Date()) {
   const local = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
   return day === null ? null : (day - local) / 86_400_000;
 }
+function proxyPanel(details,row){
+  const area=element('section');
+  area.className='account-proxy';
+  details.append(area);
+  let generation=0;
+  details.addEventListener('toggle',async()=>{
+    const version=++generation;
+    area.replaceChildren();
+    if(!details.open)return;
+    const valid=()=>details.open&&version===generation;
+    const head=element('div');
+    head.className='proxy-title';
+    const badge=element('span','Загрузка…');
+    head.append(element('strong','Прокси Hermes'),badge);
+    const caption=element('small',displayName(row));
+    const status=element('p');
+    status.setAttribute('role','status');
+    const body=element('div');
+    area.append(head,caption,body,status);
+    let current=null,busy=false;
+    const invoke=async(op,extra={})=>{
+      const result=await rpc('proxy.'+op,{accountId:row.id,...extra});
+      if(!result||result.error)throw new Error(result?.error||'store');
+      return result;
+    };
+    function notify(message,failed=false){
+      status.textContent=message;
+      status.classList.toggle('proxy-error',failed);
+    }
+    function failure(e){
+      notify(({
+        invalid:'Проверь адрес, порт и пару логин/пароль. Адрес вводится без схемы и пути.',
+        conflict:'Настройки изменились в другом окне. Открой карточку заново.',
+        unreachable:'Прокси не ответил или отклонил запрос. Прямого подключения не было.',
+      })[e.message]||'Операция не подтверждена. Закрой и заново открой настройки.',true);
+    }
+    function action(text,fn,primary=false){
+      const b=element('button',text);
+      b.type='button';
+      if(primary)b.className='proxy-primary';
+      b.onclick=async()=>{
+        if(busy)return;
+        busy=true;
+        const controls=[...body.querySelectorAll('button,input,select')];
+        controls.forEach(c=>c.disabled=true);
+        try{await fn();}catch(e){if(valid())failure(e);}
+        finally{busy=false;controls.forEach(c=>c.disabled=false);}
+      };
+      return b;
+    }
+    function actions(...buttons){
+      const line=element('div');
+      line.className='proxy-actions';line.append(...buttons);body.append(line);
+    }
+    async function test(params){
+      notify('Проверяю соединение…');
+      const result=await invoke('test',params);
+      if(valid()&&result.ok)notify('Туннель до ChatGPT доступен. Проверка без входа, HTTP '+result.status+'.');
+    }
+    function show(){
+      body.replaceChildren();
+      badge.textContent=current.configured?'Назначен · #'+current.revision.slice(0,8):'Без прокси';
+      badge.classList.toggle('proxy-on',current.configured);
+      if(!current.configured){edit();return;}
+      const host=current.host.includes(':')?'['+current.host+']':current.host;
+      body.append(element('code',current.scheme+'://'+host+':'+current.port),
+        element('p',(current.authenticated?'С авторизацией. ':'')+'Если прокси недоступен, Hermes пропустит этот аккаунт в его группе.'));
+      actions(action('Проверить',()=>test({revision:current.revision}),true),
+        action('Изменить',edit),action('Отключить',()=>{
+          notify('');
+          body.replaceChildren(element('p','Отключить прокси? Новые запросы этого аккаунта смогут идти напрямую.'));
+          actions(action('Отмена',show),action('Подтвердить отключение',async()=>{
+            const result=await invoke('remove',{revision:current.revision,confirmed:true});
+            if(valid()){current=result;show();notify('Прокси отключён.');}
+            void sync('usage.get');
+          }));
+        }));
+    }
+    function edit(){
+      notify('');
+      body.replaceChildren();
+      const grid=element('div');grid.className='proxy-fields';
+      const scheme=element('select');
+      for(const name of ['http','https','socks5'])scheme.add(new Option(name.toUpperCase(),name));
+      scheme.value=current.scheme||'http';
+      const input=(type,placeholder,max)=>{
+        const c=element('input');c.type=type;c.placeholder=placeholder;c.maxLength=max;
+        c.spellcheck=false;c.autocomplete=type==='password'?'new-password':'off';
+        return c;
+      };
+      const host=input('text','proxy.example.com',253),port=input('text','8080',5);
+      port.inputMode='numeric';
+      host.value=current.host||'';port.value=current.port||'';
+      const user=input('text','Необязательно',255),password=input('password','Необязательно',255);
+      function field(name,c,style=''){
+        const label=element('label',name);
+        label.className=style;
+        label.append(c);grid.append(label);
+      }
+      field('Тип',scheme);field('Адрес сервера',host,'proxy-host');field('Порт',port);
+      field('Логин',user,'proxy-user');field('Пароль',password,'proxy-pass');
+      body.append(grid);
+      const removeAuth=element('input');
+      removeAuth.type='checkbox';
+      if(current.authenticated){
+        body.append(element('p','Для замены введи логин и пароль заново или явно выбери подключение без них.'));
+        const authLabel=element('label','Без логина и пароля');
+        authLabel.className='proxy-anonymous';
+        authLabel.prepend(removeAuth);body.append(authLabel);
+        removeAuth.onchange=()=>{
+          user.value=password.value='';
+          user.readOnly=password.readOnly=removeAuth.checked;
+        };
+      }
+      body.addEventListener('input',()=>notify(''),{once:true});
+      grid.oninput=()=>notify('');
+      function route(){
+        if(!/^[0-9]{1,5}$/.test(port.value)||+port.value<1||+port.value>65535||
+           !host.value.trim()||/[\s/@\\?#]/.test(host.value.trim())||
+           Boolean(user.value)!==Boolean(password.value))throw Error('invalid');
+        return {scheme:scheme.value,host:host.value.trim(),port:Number(port.value),username:user.value,password:password.value};
+      }
+      const buttons=[action('Проверить',()=>test({route:route()})),
+        action('Сохранить',async()=>{
+          const value=route();
+          if(current.authenticated&&!value.username&&!removeAuth.checked)throw Error('invalid');
+          notify('Сохраняю…');
+          const result=await invoke('set',{revision:current.revision,route:value});
+          password.value='';user.value='';
+          if(valid()){current=result;show();notify('Сохранено. Используй новое групповое окно Hermes.');}
+          void sync('usage.get');
+        },true)];
+      if(current.configured)buttons.push(action('Отмена',()=>{notify('');show();}));
+      actions(...buttons);
+      body.append(element('p','При сбое Hermes пропустит этот аккаунт в группе. Для нового входа выбери прокси в форме входа. Для передачи пароля лучше использовать HTTPS.'));
+    }
+    try{
+      current=await invoke('get');
+      if(valid())show();
+    }catch(e){if(valid()){badge.textContent='Нет данных';failure(e);}}
+  });
+}
+
 function billingRow(row, credits) {
   const wrap = element('div');
   wrap.className = 'billing';
@@ -310,7 +455,7 @@ function billingRow(row, credits) {
     if (changed) draw(last);
   });
   wrap.append(input);
-  const remove = button(t("Удалить"), () => {
+  const remove = button(t("Удалить аккаунт"), () => {
     confirmingRemoval = row.id;
     const sheet = window.AgentLimitsPanels.active();
     if (sheet && !sheet.querySelector('.remove-confirmation')) sheet.append(removalConfirmation(row));
@@ -417,7 +562,7 @@ function draw(snapshot) {
     title.setAttribute('aria-label', t("{0}. Двойной щелчок или F2 для переименования.", [displayName(row)]));
     const movable = Number.isInteger(row.position) && (craft || !['PARKED', 'DEAD'].includes(row.status));
     if (!groupControls && movable && (craft || (snapshot.orderKnown && !snapshot.orderPending)) && !changingPriority) {
-      const grip = element('button', '⠿');
+      const grip = element('button'); window.AgentLimitsPanels.icon(grip,'drag');
       grip.type = 'button';
       grip.className = 'reorder';
       grip.draggable = true;
@@ -456,7 +601,7 @@ function draw(snapshot) {
       header.append(grip);
     }
     header.append(title);
-    const pencil = element('button', '✎');
+    const pencil = element('button'); window.AgentLimitsPanels.icon(pencil,'edit');
     pencil.type = 'button';
     pencil.className = 'name-action';
     pencil.title = t("Переименовать аккаунт");
@@ -465,7 +610,7 @@ function draw(snapshot) {
     pencil.addEventListener('click', () => rename(row, header, title));
     header.append(pencil);
     if (craft ? row.name : aliases.get(row.id)) {
-      const resetName = element('button', '↶');
+      const resetName = element('button'); window.AgentLimitsPanels.icon(resetName,'restore');
       resetName.type = 'button';
       resetName.className = 'name-action';
       resetName.title = t("Вернуть название по умолчанию");
@@ -495,15 +640,55 @@ function draw(snapshot) {
     if (row.email) email.title = row.email;
     const identity = element('div'); identity.className = 'account-identity'; identity.append(email);
     if (row.active) { const selected = element('small',t('Выбран для новых запусков')); selected.className='account-selected'; identity.append(selected); }
+    const routeLabel=row.routeTag?'Прокси #'+row.routeTag:'Прокси';
+    if(row.proxied||row.proxyIssue){
+      const marker=element('small',row.proxyIssue?routeLabel+' · ?':routeLabel);
+      marker.title=row.proxyIssue?'Подключение не подтверждено. Проверьте профиль и обновите лимиты.':'Прокси аккаунта OpenAI';
+      marker.className='proxy-tag';
+      identity.append(marker);
+    }
     card.append(identity, list);
     const accountMore = element('details'); accountMore.className='account-more';
     accountMore.append(element('summary',t('Настройки аккаунта')));
     window.AgentLimitsPanels.bind(accountMore);
+    if(codex&&(row.proxied||row.proxyIssue)){
+      accountMore.append(element('p',row.errorCode==='ROUTE_UNCONFIRMED'?
+        'Не удалось определить прокси. Проверьте, что в Hermes есть только одна карточка с этой почтой.':
+        routeLabel+' · Настраивается в карточке этого же аккаунта на вкладке Hermes.'));
+    }
+    if(codex&&row.errorCode==='ROUTE_UNCONFIRMED'){
+      const address=element('input');
+      address.type='email';address.placeholder='Почта аккаунта OpenAI';
+      address.setAttribute('aria-label',address.placeholder);
+      const note=element('p','Если вход сохранён в Windows, укажите почту аккаунта с прокси из Hermes.');
+      accountMore.append(address,button('Связать с Hermes',async()=>{
+        try{
+          await rpc('profile.route',{accountId:row.id,email:address.value});
+          await sync('usage.refresh');
+        }catch{note.textContent='Не удалось связать профиль. Проверьте адрес и назначенный прокси.';}
+      }),note);
+    }
     const accountHome = element('div'); accountHome.className='account-settings-home'; accountHome.append(accountMore);
     card.append(accountHome);
+    const date=billing.get(craft?source+':'+row.id:row.label);
+    const days=daysLeft(date);
+    const subscription=element('button');
+    subscription.type='button';subscription.className='subscription-line';
+    const value=days===null?'Указать дату':days===0?'Сегодня':billingFormat.format(calendarDay(date));
+    subscription.append(element('span',t('Подписка')),element('strong',value));
+    if(days!==null){
+      subscription.title=days<0?'Указанная дата прошла':'До окончания подписки '+days+' дн.';
+      if(days<=5)subscription.classList.add('due');
+    }
+    subscription.onclick=()=>{
+      window.AgentLimitsPanels.open(accountMore,subscription);
+      const input=accountMore.querySelector('input[type=date]');
+      input?.focus(); input?.scrollIntoView({block:'nearest'});
+    };
+    card.append(subscription);
     if (Object.hasOwn(states, row.status)) {
       const state = element('small', states[row.status]);
-      state.className = 'account-state';
+      state.className = 'account-state'; state.dataset.status=row.status;
       identity.append(state);
     }
     if (craft) {
@@ -519,52 +704,53 @@ function draw(snapshot) {
         const next = ordered.find(p => !p.active && p.status === 'READY');
         controls.append(element('p', next ? t("Следующий доступный: {0}. Выберите его вручную или дождитесь сброса.", [displayName(next)]) : t("Дождитесь сброса лимита.")));
       }
-      card.append(controls);
+      accountMore.append(controls);
       return card;
     }
-    if (row.reset) {
-      const reset = element('p', t("Сброс по Hermes · {0}", [row.reset]));
+    if (row.reset && !Number.isFinite(row.fiveHourReset) && !Number.isFinite(row.weeklyReset)) {
+      const reset = element('p', 'Сброс · '+row.reset);
       reset.className = 'reset';
       reset.title = t("Hermes отдаёт одно время сброса на аккаунт, для окна с максимальным расходом.");
       card.append(reset);
     }
-    const credits = snapshot.credits && row.label === (snapshot.credits.label ?? snapshot.credits.email)
-      ? snapshot.credits : null;
-    if (credits) {
-      const deadlines = credits.dates.map(date => dateFormat.format(date)).join(', ');
-      const info = element('p', t("Доступно сбросов: {0}{1}", [credits.count, deadlines ? t(" · до {0}", [deadlines]) : '']));
-      info.className = 'credits';
-      card.append(info);
-    } else {
-      const info = element('p', snapshot.creditsPending ? t("Проверяем сохранённые сбросы…") : t("Сохранённые сбросы: нет данных"));
-      info.className = 'credits';
-      card.append(info);
+    const credits=row.bank??(snapshot.credits&&row.label===(snapshot.credits.label??snapshot.credits.email)?snapshot.credits:null);
+    if(credits?.dates?.length){
+      const dates=credits.dates.map(date=>dateFormat.format(date)).join(', ');
+      const info=element('p','Сбросы доступны до '+dates);info.className='credits';accountMore.append(info);
     }
-    accountMore.append(billingRow(row, credits));
+    if(!craft&&!codex&&row.id) {
+      proxyPanel(accountMore,row);
+
+    }
+    const billingControl=billingRow(row,credits);
+    accountMore.querySelector('summary').after(billingControl);
+    accountMore.append(billingControl.querySelector('.delete-account'));
     if (confirmingRemoval === row.id) accountMore.append(removalConfirmation(row));
-    const resetActions = element('div'); resetActions.className = 'reset-actions';
-    card.append(resetActions);
-    if (credits && snapshot.canRedeemReset) {
-      const reset = element('button', applyingReset ? t("Проверяем…") : confirmingReset === row.label ? t("Подтвердить расход 1 сброса") : t("Применить сброс"));
-      reset.type = 'button';
-      reset.className = 'redeem';
-      reset.disabled = applyingReset;
-      reset.addEventListener('click', () => {
-        if (confirmingReset === row.label) void redeemReset(row.label);
-        else {
-          confirmingReset = row.label;
-          action.textContent = t("Будет использован один сохранённый сброс для {0}.", [displayName(row)]);
-          draw(last);
-        }
-      });
-      resetActions.append(reset);
-      if (confirmingReset === row.label && !applyingReset) {
-        const cancel = element('button', t("Отмена"));
-        cancel.type = 'button';
-        cancel.addEventListener('click', () => { confirmingReset = null; action.textContent = ''; draw(last); });
-        resetActions.append(cancel);
-      }
+    const resets=element('div');resets.className='bank-row';
+    const count=credits?.count;
+    resets.append(element('span','Сбросы'),element('strong',Number.isInteger(count)?String(count):'—'));
+    if(count>0){
+      const ready=row.bank?!!row.bank.offer:snapshot.canRedeemReset;
+      const reset=element('button','Сбросить лимиты');
+      reset.type='button';reset.className='redeem';reset.disabled=!ready||applyingReset;
+      reset.title=ready?'Потребуется подтверждение':'Обнови данные перед сбросом';
+      reset.onclick=()=>{
+        if(window.AgentLimitsPanels.active())return;
+        const sheet=element('details');sheet.className='confirm-reset';
+        sheet.append(element('summary','Сбросить лимиты?'),element('p',displayName(row)),
+          element('p','Будет использован 1 сброс из '+count+'. Это действие нельзя отменить.'));
+        const accept=button('Использовать 1 сброс',async()=>{
+          if(applyingReset||!sheet.open)return;
+          window.AgentLimitsPanels.close();
+          await redeemReset(row.label,row.bank?{accountId:row.id,offer:row.bank.offer,confirmed:true}:null);
+        });
+        sheet.append(button('Отмена',()=>window.AgentLimitsPanels.close()),accept);
+        card.append(sheet);window.AgentLimitsPanels.open(sheet,reset);
+        sheet.closest('dialog')?.addEventListener('close',()=>sheet.remove(),{once:true});
+      };
+      resets.append(reset);
     }
+    card.append(resets);
     const canMove = row.status !== 'PARKED' && row.status !== 'DEAD' && Number.isInteger(row.position) && row.position > 1;
     const prefer = element('button', row.position === 1 ? t("Первый в очереди") : canMove ? t("↑ Использовать первым") : t("Порядок недоступен"));
     prefer.type = 'button';
@@ -572,7 +758,7 @@ function draw(snapshot) {
     prefer.disabled = !canMove || !snapshot.orderKnown || snapshot.orderPending || changingPriority;
     prefer.title = t("Для новых сессий с порядком fill_first. Автобалансировка Hermes может изменить порядок.");
     prefer.addEventListener('click', () => void setPriority(row, prefer, null, group));
-    card.append(prefer);
+    if(canMove)accountMore.querySelector('.delete-account').before(prefer);
     return card;
   };
   const ordered = [...snapshot.accounts].sort((a, b) => (a.position ?? Infinity) - (b.position ?? Infinity));
@@ -592,7 +778,7 @@ function draw(snapshot) {
   accounts.dataset.freshness = ['ok','accountsOnly','noAccounts','partial'].includes(snapshot.status) ? 'current' : 'unconfirmed';
 }
 document.addEventListener('agent-limits-panel-close', () => { confirmingRemoval = null; draw(last); });
-async function redeemReset(label) {
+async function redeemReset(label,selection=null) {
   if (applyingReset) return;
   applyingReset = true;
   draw(last);
@@ -604,13 +790,13 @@ async function redeemReset(label) {
     targetChanged: t("Аккаунт или доступный сброс изменился. Повторно проверьте данные."),
   };
   try {
-    const result = await rpc('reset.redeem', { label });
+    const result = await rpc('reset.redeem', selection||{label});
     action.textContent = messages[result.outcome] ?? t("Результат не подтверждён. Сначала проверьте статистику.");
   } catch {
     action.textContent = t("Результат не подтверждён. Сначала проверьте статистику.");
   } finally {
     applyingReset = false;
-    confirmingReset = null;
+
   }
   await sync('usage.refresh');
 }
@@ -661,7 +847,7 @@ async function sync(method, initial = false) {
     if (last.error) void recordError(source, '', last.error.code, last.error.at);
     for (const row of last.accounts) {
       if (Number.isFinite(row.checkedAt) && (row.errorCode || ['SIGNED_OUT', 'UNKNOWN', 'DEAD'].includes(row.status))) {
-        void recordError(source, displayName(row), row.errorCode || row.status, row.checkedAt || last.lastSuccess || Date.now());
+        void recordError(source, (row.number?'№'+row.number+' · ':'')+displayName(row)+(row.routeTag?' · #'+row.routeTag:''), row.errorCode || row.status, row.checkedAt || last.lastSuccess || Date.now());
       }
     }
     draw(last);
@@ -751,7 +937,9 @@ field('add').textContent = craft ? t("Добавить аккаунт") : t("В�
 field('add').onclick = event => {
   const target = event.currentTarget;
   target.disabled = true;
-  void mutate(craft ? 'profile.add' : 'profile.login', null).finally(() => { target.disabled = false; });
+  const start=craft?mutate('profile.add',null):window.AgentLimitsLogin.open();
+  void start.catch(()=>{action.textContent='Не удалось открыть карточку входа. Проверь разрешения плагина в CanvasTTY.';})
+    .finally(()=>{target.disabled=false;});
 };
 field('launch').hidden = !craft || codex;
 field('launch').onclick = () => void mutate('craft.launch', null);
@@ -793,6 +981,7 @@ if (codex) {
       action.textContent = t("Запуск не подтверждён. Проверьте карточки перед повтором.");
     } finally { creating = false; updatePreview(); }
   };
+  window.AgentLimitsBackground?.({panel,rpc,groups:groupControls,accounts:()=>last.accounts,displayName});
 }
 let ready;
 return active => {
@@ -824,7 +1013,7 @@ function createCraftMonitor(container) {
     agent.textContent = t("Не подтверждён");
     try {
       const {status} = await host.service.request('craft-usage', 'integration.status');
-      state.textContent = ({ configured: t("Бэкенд включён в настройках CraftAnything. Активная сессия не проверяется."),
+      state.textContent = ({ configured: t("Hermes включён в CraftAnything. Данные активной сессии недоступны."),
         ambiguous: t("Включено несколько бэкендов Hermes. Активный не определён."),
         'not-configured': t("Включённый бэкенд Hermes не найден.") })[status] ?? t("Не удалось прочитать список бэкендов CraftAnything.");
       if (status === 'configured') agent.textContent = t("Hermes Agent (настроенный бэкенд)");
@@ -839,8 +1028,8 @@ function createCraftMonitor(container) {
     login.disabled = true;
     state.textContent = t("Запрашиваем запуск входа в Hermes…");
     try {
-      const result = await host.service.request('hermes-usage', 'profile.login', null);
-      state.textContent = Object.hasOwn(loginMessages, result?.state) ? loginMessages[result.state] : loginMessages.pending;
+      await window.AgentLimitsLogin.open();
+      state.textContent='Открыта форма входа в Hermes.';
     } catch {
       state.textContent = t("Вход не запущен. Проверьте разрешение сервиса «Лимиты Hermes» в настройках CanvasTTY.");
     } finally { login.disabled = false; }

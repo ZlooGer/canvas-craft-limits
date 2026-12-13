@@ -23,13 +23,31 @@ def is_bound_refusal(error):
     return False
 
 class BoundTransport(httpx.BaseTransport):
-    def __init__(self,authority,transport=None,*,task=None):
+    def __init__(self,authority,transport=None,*,task=None,routes=None):
         self.authority=authority
         self.inner=transport if transport is not None else httpx.HTTPTransport(retries=0,trust_env=False)
         self._cursor=0
         self._exhausted={}
         self.task=task
+        self.routes=routes
+        self._connections={}
         self._lock=threading.RLock()
+
+    def _route(self,identity):
+        if self.routes is None:
+            return self.inner,None
+        from .proxy_rules import proxy
+        revision,value=self.routes.lookup(identity)
+        cached=self._connections.get(identity)
+        if cached and cached[0]!=revision:
+            self._connections.pop(identity)[1].close()
+            cached=None
+        if value is None:
+            return self.inner,None
+        if not cached:
+            transport=httpx.HTTPTransport(proxy=proxy(value),retries=0,trust_env=False)
+            cached=self._connections[identity]=(revision,transport)
+        return cached[1],value
 
     def _waiting(self):
         if not self.task:return False
@@ -64,13 +82,24 @@ class BoundTransport(httpx.BaseTransport):
             if self._waiting():raise BoundRefusal('WAIT for the SAME group reset')
             self._exhausted={k:v for k,v in self._exhausted.items() if v is None or v>time.time()}
             identities=self.authority.identities
+            route_failed=False
             for _ in identities:
                 identity=identities[self._cursor]
                 self._cursor=(self._cursor+1)%len(identities)
                 if identity in self._exhausted: continue
                 try:
-                    credential=self.authority.credential(identity)
+                    transport,route=self._route(identity)
                 except Exception:
+                    raise BoundRefusal('Proxy configuration unavailable. Direct fallback denied.') from None
+                try:
+                    if route is None:
+                        credential=self.authority.credential(identity)
+                    else:
+                        credential=self.authority.credential(identity,route=route)
+                except Exception:
+                    if route is not None:
+                        route_failed=True
+                        continue
                     raise BoundRefusal('Original group authorization is unavailable') from None
                 headers=httpx.Headers(request.headers)
                 for name in ('authorization','proxy-authorization','chatgpt-account-id','x-api-key','api-key',
@@ -80,9 +109,22 @@ class BoundTransport(httpx.BaseTransport):
                 headers['chatgpt-account-id']=credential.account
                 physical=httpx.Request(request.method,url,headers=headers,content=request.content,extensions=request.extensions)
                 try:
-                    response=self.inner.handle_request(physical)
+                    if route is not None:
+                        timeouts=dict(physical.extensions.get('timeout') or {})
+                        timeouts['connect']=min(timeouts.get('connect') or 8,8)
+                        physical.extensions['timeout']=timeouts
+                    response=transport.handle_request(physical)
+                except (httpx.ConnectError,httpx.ConnectTimeout,httpx.ProxyError):
+                    if route is not None:
+                        route_failed=True
+                        continue
+                    raise BoundRefusal('Group network connection failed') from None
                 except Exception:
                     raise BoundRefusal('Group network request failed') from None
+                if route is not None and response.status_code==407:
+                    response.close()
+                    route_failed=True
+                    continue
                 if response.status_code==429:
                     reset=None
                     try:
@@ -99,16 +141,23 @@ class BoundTransport(httpx.BaseTransport):
                     raise BoundRefusal('Group endpoint redirect is forbidden')
                 self._cursor=identities.index(identity)
                 return response
+            if route_failed:
+                raise BoundRefusal('No available route or authorization in this group. Check proxy settings.')
             self._wait()
             raise BoundRefusal('All accounts of this frozen group are unavailable; WAIT for the SAME group')
 
-    def close(self): self.inner.close()
+    def close(self):
+        with self._lock:
+            for _,connection in self._connections.values():
+                connection.close()
+            self._connections.clear()
+            self.inner.close()
 
-def make_client(authority,*,transport=None,task=None):
+def make_client(authority,*,transport=None,task=None,routes=None):
     # The SDK caches only an opaque route marker. The real bearer is read and
     # injected by BoundTransport for each physical send, including SDK retries.
     from openai import OpenAI
-    http_client=httpx.Client(transport=BoundTransport(authority,transport,task=task),timeout=30,
+    http_client=httpx.Client(transport=BoundTransport(authority,transport,task=task,routes=routes),timeout=30,
                             follow_redirects=False,trust_env=False)
     return OpenAI(api_key='agent-limits-route-'+secrets.token_hex(16),base_url=BASE,
                   http_client=http_client,max_retries=0)
