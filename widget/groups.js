@@ -1,5 +1,5 @@
 'use strict';
-window.AgentLimitsGroups = function ({ panel, commands, rpc, t, accounts, changed, redraw, report, launch = null, coordinate = null, inventoryReady = () => true }) {
+window.AgentLimitsGroups = function ({ panel, commands, rpc, t, codex=false, accounts, changed, redraw, report, launch = null, coordinate = null, inventoryReady = () => true }) {
   const box = document.createElement('details');
   box.className = 'account-groups';
   const summary = document.createElement('summary'); summary.textContent = t('Группы аккаунтов');
@@ -7,7 +7,8 @@ window.AgentLimitsGroups = function ({ panel, commands, rpc, t, accounts, change
   window.AgentLimitsPanels.bind(box);
   let state = null, busy = false, rendered = '', signature = '', pendingRefresh = false, draftName = '', editingGroupId = null;
   const memberDrafts = new Map(), metadataDrafts = new Map(), launching = new Set();
-  const teamDrafts = new Map();
+  const teamDrafts = new Map(), modelDrafts=new Map();
+  let savedModels=null;
   let teamMode=false;
   const taskDrafts = new Map(); let taskState = {sessions:[],tasks:[]};
   let resetRemoval = () => {};
@@ -24,6 +25,7 @@ window.AgentLimitsGroups = function ({ panel, commands, rpc, t, accounts, change
     try {
       await rpc(method, params);
       if (method === 'group.add') draftName = '';
+      if(method==='group.update'&&params.codexModel!==undefined){modelDrafts.delete(params.groupId);savedModels=params.groupId}
       if (method === 'group.remove' || (method === 'group.update' && params.accountIds !== undefined)) memberDrafts.delete(params.groupId);
       if (method === 'group.remove' || (method === 'group.update' && params.name !== undefined)) metadataDrafts.delete(params.groupId);
       if (method === 'group.remove' && editingGroupId === params.groupId && box.closest('dialog[open]') === removalDialog) removalDialog?.close();
@@ -197,6 +199,30 @@ window.AgentLimitsGroups = function ({ panel, commands, rpc, t, accounts, change
     body.append(rename, color, button(t('Сохранить оформление'), () => void mutate('group.update', {
       groupId: group.id, name: metadata.name, color: metadata.color
     })));
+    if(codex){
+      const models=node('fieldset');models.className='group-models';
+      models.append(node('legend','Модели группы'));
+      const draft=modelDrafts.get(group.id)??{codexModel:group.codexModel||'',claudeModel:group.claudeModel||''};
+      const choices=[...new Set(accounts().filter(a=>group.accountIds.includes(a.id)).flatMap(a=>a.models||[]))];
+      const fields=[];
+      for(const [key,title,examples] of [['codexModel','Codex',choices.length?choices:['gpt-6.1-sol']],['claudeModel','Claude Code',['sonnet','opus','haiku']]]){
+        const label=node('label',title),input=node('input'),list=node('datalist');
+        list.id='models-'+group.id+'-'+key;
+        for(const example of examples)list.append(new Option(example,example));
+        input.setAttribute('list',list.id);input.setAttribute('aria-label','Модель группы '+title);
+        input.placeholder='Как в CLI';input.maxLength=96;input.value=draft[key];
+        input.pattern='[a-zA-Z0-9][a-zA-Z0-9._:\\x2D]{0,95}';
+        input.oninput=()=>{draft[key]=input.value;modelDrafts.set(group.id,draft);savedModels=null;result.textContent=''};
+        label.append(input,list);models.append(label);fields.push(input);
+      }
+      const result=node('span',savedModels===group.id?'Сохранено':'');result.setAttribute('role','status');
+      models.append(node('p','Пустое поле оставляет выбор программе. Для Codex можно ввести gpt-6.1-sol. Доступ зависит от профиля.'),
+        button('Сохранить модели',()=>{
+          if(fields.some(input=>!input.reportValidity()))return;
+          void mutate('group.update',{groupId:group.id,...draft});
+        }),result);
+      body.append(models);
+    }
     body.append(node('p', t('Очередь запуска и положение карточек на доске изменяются отдельно.')));
     body.append(node('h3', 'Порядок запуска'));
     const rows = accounts();
@@ -531,7 +557,6 @@ window.AgentLimitsGroups = function ({ panel, commands, rpc, t, accounts, change
       }
       const rename = () => { edit(); const input = body.querySelector('[aria-label="'+t('Новое название группы')+'"]'); input?.focus({preventScroll:true}); input?.select(); };
       const title = header.querySelector('h2'); title.title=group.name; title.tabIndex = 0; title.ondblclick = rename; title.onkeydown = event => { if (event.key === 'F2' || event.key === 'Enter') { event.preventDefault(); rename(); } };
-      const pencil = button('', rename); pencil.className = 'group-rename'; pencil.setAttribute('aria-label',t('Переименовать группу')); pencil.title = t('Переименовать группу'); window.AgentLimitsPanels.icon(pencil,'edit'); header.append(pencil);
       const add = button('', edit); add.className = 'group-edit group-settings'; add.setAttribute('aria-label',t('Состав группы')); add.title = t('Настройки группы'); window.AgentLimitsPanels.icon(add,'settings'); header.append(add);
       container.append(header); if (editingGroupId === group.id && !box.closest('dialog[open]')) container.append(box);
       return container;

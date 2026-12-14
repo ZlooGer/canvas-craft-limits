@@ -54,8 +54,9 @@ async def _copy(reader,writer):
 
 
 class Bridge:
-    def __init__(self,route):
+    def __init__(self,route,monitor=None):
         self.route=route
+        self.monitor=monitor
         self.owner=None
         self.ready=threading.Event()
         self.address=None
@@ -67,6 +68,7 @@ class Bridge:
 
     async def handle(self,reader,writer):
         remote=None
+        connecting=False
         jobs=[]
         try:
             async with self.slots:
@@ -77,15 +79,18 @@ class Bridge:
                             writer.get_extra_info('peername'),writer.get_extra_info('sockname')):return
                     domain=m[1]
                     if any(not label or len(label)>63 for label in domain.split(b'.')):return
+                    connecting=True
                     upstream,remote=await asyncio.open_connection(self.route['host'],self.route['port'],
                             ssl=self.tls,limit=16384)
                     await _connect(upstream,remote,self.route,domain)
+                    connecting=False
+                    if self.monitor:self.monitor[0].set()
                     writer.write(b'HTTP/1.1 200 Connection established\r\n\r\n')
                     await writer.drain()
                 jobs=[asyncio.create_task(_copy(reader,remote)),asyncio.create_task(_copy(upstream,writer))]
                 await asyncio.wait(jobs,return_when=asyncio.FIRST_COMPLETED)
         except Exception:
-            pass  # No connection to the target outside the selected proxy. Never log proxy data.
+            if connecting and self.monitor:self.monitor[1].set()
         finally:
             for job in jobs:job.cancel()
             if jobs:await asyncio.gather(*jobs,return_exceptions=True)
@@ -107,11 +112,11 @@ class Bridge:
 
 
 @contextlib.contextmanager
-def browser_route(route, *, force=False):
+def browser_route(route, *, force=False, monitor=None):
     if not route or (not force and not route['username']):
         yield route,lambda pid:None
         return
-    bridge=Bridge(route)
+    bridge=Bridge(route,monitor)
     thread=threading.Thread(target=bridge.run,daemon=True)
     thread.start()
     try:

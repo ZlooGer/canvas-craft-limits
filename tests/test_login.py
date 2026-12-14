@@ -51,7 +51,10 @@ with tempfile.TemporaryDirectory(dir=root/'.artifacts',ignore_cleanup_errors=Tru
          patch.object(login.rules,'test_route') as test,patch.object(login.rules,'client',client), \
          patch.object(login.subprocess,'Popen',Window),contextlib.redirect_stdout(io.StringIO()):
         bind.return_value.server_address=('127.0.0.1',1455)
-        login.run(str(home),str(home),str(project),dict(tag=tag,direct=False,route=route))
+        # CanvasTTY starts plugin services without ProgramFiles.
+        with patch.dict(os.environ):
+            os.environ.pop('ProgramFiles', None)
+            login.run(str(home),str(home),str(project),dict(tag=tag,direct=False,route=route))
         test.assert_called_once_with(route)
     assert seen[1:]==['post','closed']
     entries=json.loads((home/'auth.json').read_text('utf8'))['credential_pool']['openai-codex']

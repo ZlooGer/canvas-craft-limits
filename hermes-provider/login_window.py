@@ -60,8 +60,18 @@ def run(root,home,project,request):
     if not re.fullmatch(r'Hermes-[0-9a-f-]{36}',tag): raise ValueError()
     route=request['route']
     if route is None and request.get('direct') is not True: raise ValueError()
-    chrome=Path(os.environ['ProgramFiles'])/'Google/Chrome/Application/chrome.exe'
-    if not chrome.is_file(): raise rules.RouteError('chrome')
+    if os.environ.get('ProgramFiles'):
+        chrome=Path(os.environ['ProgramFiles'])/'Google/Chrome/Application/chrome.exe'
+    else:
+        # CanvasTTY services may not inherit ProgramFiles. Only trust machine registration.
+        import winreg
+        try:
+            chrome=Path(winreg.QueryValue(winreg.HKEY_LOCAL_MACHINE,
+                r'SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe'))
+        except OSError:
+            raise rules.RouteError('chrome') from None
+    if not chrome.is_absolute() or chrome.name.lower()!='chrome.exe' or not chrome.is_file():
+        raise rules.RouteError('chrome')
     book=rules.ProxyBook(root)
     book.load()
     sys.path.insert(0,project)

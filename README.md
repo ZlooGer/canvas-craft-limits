@@ -1,5 +1,9 @@
 # Agent Limits for CanvasTTY
 
+## 2.7.0 review build (PR #2)
+
+[Chrome sign-in fixes, group models and background jobs](docs/AGENT-LIMITS-2.7.md). Use the pinned PR archive, not main. See NOT_READY.txt for local prerequisites and outstanding checks.
+
 ## 2.5.0 review build
 
 [Shared account proxies and Codex stages](docs/AGENT-LIMITS-2.5.md). The plugin looks up the existing Hermes proxy for the matching signed-in Codex profile. The staged relay checks acknowledgements and file hashes before advancing through the selected group.

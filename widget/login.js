@@ -109,7 +109,7 @@
      const state=await track(result);
      if(state==='complete'){
        form.reset();update();
-       output('Аккаунт добавлен'+(direct?'.':', прокси закреплён.')+' Карточку входа можно закрыть.');
+       output('Аккаунт добавлен'+(direct?'.':', прокси закреплён.')+' Аккаунт появится и во вкладке Codex. Карточку можно закрыть.');
      }else output(errors[state]||errors.failed,true);
    }catch{output('Сервис входа недоступен. Полностью перезапустите CanvasTTY и проверьте разрешение нативного сервиса Hermes.',true);}
    finally{
@@ -119,7 +119,8 @@
    }
  }
  $('#test').onclick=()=>void start(true);
- form.onsubmit=event=>{event.preventDefault();void start(false);};
+ // CanvasTTY allows scripts but not native form submission in plugin frames.
+ $('button[type=submit]').onclick=form.onsubmit=event=>{event.preventDefault();void start(false);};
  }
  if(document.body.hasAttribute('data-hermes-login')){
    mount(document.body,false);
@@ -139,7 +140,7 @@
    wrapper.id='hermes-login-host';
    const shadow=wrapper.attachShadow({mode:'open'});
    const css=document.createElement('link');
-   css.rel='stylesheet';css.href='./login.css?v=2.4.3';
+   css.rel='stylesheet';css.href='./login.css?v=2.7.0';
    const dialog=document.createElement('dialog');
    dialog.setAttribute('aria-label','Вход в Hermes');
    const close=document.createElement('button');

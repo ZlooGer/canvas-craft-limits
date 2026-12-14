@@ -1,11 +1,13 @@
 import { randomUUID, createHash } from 'node:crypto';
 import { createProxyService } from './proxy-service.mjs';
-import { createGroups } from './groups.mjs';
+import { createGroups,modelId } from './groups.mjs';
 import { createTasks } from './tasks.mjs';
 import { createHermesLaunch } from './hermes-launch.mjs';
 import { createStockRelay } from './stock-relay.mjs';
 import { createProcessControl } from './process-control.mjs';
 import { launchTerminal } from './terminal.mjs';
+import {background} from './background.mjs';
+import {command,claudePath} from './background-cli.mjs';
 import { spawn } from 'node:child_process';
 import { realpathSync } from 'node:fs';
 import { mkdir, readFile, writeFile, rename, readdir, stat, lstat } from 'node:fs/promises';
@@ -180,7 +182,8 @@ export function createCodexPool({ root, defaultHome, probe = nativeProbe, logout
         throw failure();
       }
       bindings.set(id, { email: result.email, revision: route?.revision, checked: !!email });
-      return { ...normalize(result), ...(route ? { routeTag: route.tag, proxied: true, proxyIssue: result.status === 'UNKNOWN' } : {}) };
+      return { ...normalize(result), ...(Array.isArray(result.models)?{models:[...new Set(result.models.filter(modelId))].slice(0,40)}:{}),
+        ...(route ? { routeTag: route.tag, proxied: true, proxyIssue: result.status === 'UNKNOWN' } : {}) };
     } catch (error) {
       bindings.delete(id);
       const value = normalize({ status: 'UNKNOWN', email, errorCode: error?.code === 'CLI_MISSING' ? 'missing' : 'PROBE_UNAVAILABLE' });
@@ -240,7 +243,8 @@ export function createCodexPool({ root, defaultHome, probe = nativeProbe, logout
     if (!info) return null;
     if (!info.isFile() || info.isSymbolicLink() || info.size > 16384) throw failure();
     const binding = JSON.parse(await readFile(path, 'utf8'));
-    if (!binding || Object.keys(binding).length !== 2 ||
+    if (!binding || Object.keys(binding).length !== (binding.model===undefined?2:3) ||
+        (binding.model!==undefined&&!modelId(binding.model)) ||
         (binding.accountId !== 'default' && (typeof binding.accountId !== 'string' || !UUID.test(binding.accountId))) ||
         typeof binding.home !== 'string' || binding.home.length > 4096 || !isAbsolute(binding.home)) throw failure();
     return binding;
@@ -284,7 +288,7 @@ export function createCodexPool({ root, defaultHome, probe = nativeProbe, logout
           await mkdir(sessionsRoot, { recursive: true });
           checkDeadline();
           // Immutable per terminal: switching the queue must never rebind an existing card.
-          await writeFile(join(sessionsRoot, `${sessionId}.json`), JSON.stringify({ accountId: id, home: actualHome }), { flag: 'wx', mode: 0o600 });
+          await writeFile(join(sessionsRoot, `${sessionId}.json`), JSON.stringify({ accountId: id, home: actualHome, model:group?.codexModel }), { flag: 'wx', mode: 0o600 });
           const saved = await sessionBinding(sessionId);
           if (saved?.accountId !== id || saved.home !== actualHome) throw failure();
         }
@@ -322,6 +326,17 @@ export function createCodexPool({ root, defaultHome, probe = nativeProbe, logout
       if (method === 'canvastty.environment.wrap') {
         if (params.provider !== 'codex' || params.env?.CODEX_HOME !== binding.home || typeof params.command !== 'string' || !isAbsolute(params.command) ||
             !Array.isArray(params.args) || !params.args.every(arg => typeof arg === 'string' && !arg.includes('\0'))) throw failure();
+        if(binding.model){
+          const args=[...params.args];
+          const flags=args.filter(a=>a==='--model'||a==='-m'||a.startsWith('--model=')||/^-m.+/.test(a));
+          if(flags.length>1)throw failure();
+          if(flags.length){
+            const flag=flags[0],at=args.indexOf(flag);
+            const existing=flag==='--model'||flag==='-m'?args[at+1]:flag.replace(/^(--model=|-m)/,'');
+            if(existing!==binding.model)throw failure();
+          }else args.unshift('--model',binding.model);
+          params={...params,args};
+        }
         const saved = bindings.get(binding.accountId);
         if (routes && (routes.active() || saved?.revision)) {
           if (!saved?.checked) throw failure();
@@ -426,7 +441,28 @@ export function createCodexPool({ root, defaultHome, probe = nativeProbe, logout
       return { ok: true };
     }), true);
   }
-  return { get, refresh, dispatch, prepare };
+  async function backgroundProfile(stage,groupId,protectedMode){
+    const id=stage.id;
+    const prepared=await prepare({provider:'codex',chosen:true,environment:{pluginId:'local.agent-limits',kind:'codex-account'},
+      options:{accountId:id,groupId}});
+    const home=prepared?.env?.CODEX_HOME;
+    const saved=bindings.get(id);
+    if(!home||!saved?.email)throw Error('PROFILE');
+    let route;
+    if(routes.active()||saved.revision){
+      if(!saved.checked||(await identity(id,home))?.toLowerCase()!==saved.email.toLowerCase())throw Error('PROFILE');
+      route=await routes.route(saved.email).catch(()=>{throw Error('PROXY')});
+    }
+    if((protectedMode&&!route)||route?.revision!==saved.revision||(route?.tag??null)!==stage.tag||
+      (route&&!route.bridge))throw Error('PROXY');
+    const exe=stage.provider==='claude'?await claudePath():await codexExecutable();
+    const models=stage.provider==='codex'?metrics.get(id)?.models??[]:['sonnet','opus','haiku'];
+    if(stage.model&&!modelId(stage.model))throw Error('MODEL');
+    if(stage.auto&&stage.model&&!models.includes(stage.model))throw Error('MODEL');
+    return {home,models,python:await routes.runtime(),cmd:command(exe,stage.provider,stage.write,stage.model),route:route?.bridge,
+      pin:JSON.stringify([id,identityHash(saved.email),home,route?.revision,exe])};
+  }
+  return { get, refresh, dispatch, prepare, background:backgroundProfile };
 }
 
 function ownEnv(home) {
@@ -474,15 +510,15 @@ async function nativeProbe(id, home, { route, email: expected } = {}) {
     const env = ownEnv(home);
     const args = [...(route ? [...route.args, exe] : []), 'app-server', '--listen', 'stdio://'];
     const child = spawn(route?.command ?? exe, args, { env, windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
-    let settled = false, buffer = '', total = 0, email = null, stage = 1;
+    let settled = false, buffer = '', total = 0, email = null, stage = 1, measured, catalogTimer;
     const timer = setTimeout(() => finish({ status: 'UNKNOWN', errorCode: 'timeout' }), 10000);
     function finish(result) {
       if (settled) return;
-      settled = true;
+      settled = true; clearTimeout(catalogTimer);
       clearTimeout(timer);
       child.stdin.destroy(); child.stdout.destroy();
       if (!route && child.exitCode === null) child.kill();
-      resolve({ ...result, email });
+      resolve({ ...(measured??result), ...(result.models?{models:result.models}:{}), email });
     }
     const failed = () => finish({ status: 'UNKNOWN' });
     const send = message => { if (!settled) child.stdin.write(`${JSON.stringify(message)}\n`); };
@@ -512,10 +548,17 @@ async function nativeProbe(id, home, { route, email: expected } = {}) {
           if (expected && expected.toLowerCase() !== email?.toLowerCase()) return failed();
           stage = 3;
           send({ id: 3, method: 'account/rateLimits/read' });
-        } else {
+        } else if(stage===3) {
           const limits = decodeLimits(response.result);
-          finish({ ...limits, status: limits.fiveHour === 100 || limits.weekly === 100 ? 'LIMITED' :
-            limits.fiveHour === null || limits.weekly === null ? 'UNKNOWN' : 'READY' });
+          measured={ ...limits, status: limits.fiveHour === 100 || limits.weekly === 100 ? 'LIMITED' :
+            limits.fiveHour === null || limits.weekly === null ? 'UNKNOWN' : 'READY' };
+          if(measured.status!=='READY')return finish(measured);
+          stage=4;
+          catalogTimer=setTimeout(()=>finish(measured),1500);
+          send({id:4,method:'model/list',params:{limit:40,includeHidden:false}});
+        } else {
+          const entries=response.result.data;
+          finish({models:Array.isArray(entries)?entries.filter(x=>x&&!x.hidden).map(x=>x.model??x.id).filter(modelId):[]});
         }
       }
     });
@@ -544,6 +587,7 @@ async function nativeLogout(id, home, route) {
 }
 
 function serve() {
+  let backgroundTasks;
   const input = createInterface({ input: process.stdin });
   let pool = null, relay = null, interval = null, relayTimer = null, closed = false, startingRelay = false, relayError = null, hermesLaunch = null;
   const control = createProcessControl(process.env.AGENT_LIMITS_JOB_EXECUTABLE ? { executable: process.env.AGENT_LIMITS_JOB_EXECUTABLE } : {});
@@ -558,6 +602,7 @@ function serve() {
   const close = () => {
     if (closed) return;
     closed = true; clearInterval(interval); clearInterval(relayTimer);
+    backgroundTasks?.shutdown();
     for (const pending of requests.values()) { clearTimeout(pending.timer); pending.reject(failure()); }
     requests.clear(); void control.close().catch(() => {}); input.close(); process.stdin.pause();
   };
@@ -572,7 +617,7 @@ function serve() {
       request.error ? pending.reject(failure()) : pending.resolve(request.result);
       return;
     }
-    if (line.length > 16384) return;
+    if (line.length > (request.method==='background.start'?32768:16384)) return;
     if (request.method === 'canvastty.initialize' && request.id === undefined) {
       if (pool || closed || request.params?.apiVersion !== 2 || request.params.serviceId !== 'codex-usage' ||
           typeof request.params.dataDir !== 'string' || !isAbsolute(request.params.dataDir)) return;
@@ -592,6 +637,7 @@ function serve() {
             return { ...snapshot, freshForMs: snapshot.accounts.length ? Math.max(0, Math.min(...snapshot.accounts.map(a => FRESH - (Date.now() - a.checkedAt)))) : 0 };
           }, groups: () => pool.dispatch('group.get'),
         });
+        backgroundTasks=background({data,pool,relay});
       } catch { return; }
       void pool.refresh().catch(() => {});
       interval = setInterval(() => { void pool.refresh().catch(() => {}); }, FRESH);
@@ -608,6 +654,11 @@ function serve() {
     if (!Number.isSafeInteger(request.id)) return;
     try {
       if (!pool || closed) throw failure();
+      if(typeof request.method==='string'&&request.method.startsWith('background.')){
+        if(startingRelay&&['background.start','background.resume'].includes(request.method))throw failure();
+        send({id:request.id,result:await backgroundTasks.dispatch(request.method,request.params)});
+        return;
+      }
       if(request.method==='canvastty.launch.prepare'&&request.params?.provider==='hermes'){
         const context=request.params,options={...context.options};delete options.accountId;
         if(typeof options.taskId==='string'&&options.taskId.startsWith('coord-')&&context.role!=='agent'){send({id:request.id,result:{refuse:{reason:'Plugin coordinator tickets require an ordinary Hermes card.'}}});return;}
@@ -622,7 +673,7 @@ function serve() {
       }
       if (request.method === 'terminal.launch') { send({ id: request.id, result: await launchTerminal(pool, host, request.params) }); return; }
       if (request.method === 'relay.start') {
-        if (startingRelay) throw failure();
+        if (startingRelay||backgroundTasks?.busy()) throw failure();
         startingRelay = true; relayError = null;
         void relay.start(request.params).catch(() => { relayError = 'START_NOT_CONFIRMED'; }).finally(() => { startingRelay = false; });
         send({ id: request.id, result: { accepted: true } }); return;

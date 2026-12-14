@@ -1,4 +1,4 @@
-Draft review build 2.4.3 on top of PR #1.
+Draft review build 2.7.0 on top of PR #1. See docs/AGENT-LIMITS-2.7.md.
 A machine-qualified host-bridge-contract.json must be provisioned locally.
 The example is intentionally non-executable. No personal policy or credentials are included.
 Verify live CanvasTTY embedding, external OAuth through the selected proxy and real quota recovery before release.

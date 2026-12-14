@@ -4,12 +4,15 @@ import { readFile, writeFile, rename, lstat, mkdir, rmdir, readdir, unlink } fro
 import { dirname, isAbsolute } from 'node:path';
 
 const invalid = () => new Error('Account group operation failed');
+export const modelId=value=>typeof value==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,95}$/.test(value)&&!/[\r\n]/.test(value);
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const nameOK = value => typeof value === 'string' && value.trim().length > 0 && value.length <= 60 && !/[\x00-\x1f\x7f]/.test(value);
 function validate(state) {
   if (!state || !Array.isArray(state.groups) || state.groups.length > 24) throw invalid();
   const ids = new Set(), names = new Set();
   for (const group of state.groups) {
+    for(const key of ['codexModel','claudeModel'])
+      if(group?.[key]!==undefined&&!modelId(group[key]))throw invalid();
     if (!group || !uuid.test(group.id) || ids.has(group.id) || !nameOK(group.name) || names.has(group.name) ||
         !Array.isArray(group.accountIds) || group.accountIds.length > 64 || new Set(group.accountIds).size !== group.accountIds.length ||
         group.accountIds.some(id => typeof id !== 'string' || !/^[a-zA-Z0-9-]{1,64}$/.test(id)) ||
@@ -165,6 +168,12 @@ export function createGroups(file, inventory) {
         const group = state.groups.find(g => g.id === params?.groupId);
         if (!group) throw invalid();
         if (method === 'group.update') {
+          for(const key of ['codexModel','claudeModel']){
+            if(params[key]===undefined)continue;
+            if(params[key]==='')delete group[key];
+            else if(modelId(params[key]))group[key]=params[key];
+            else throw invalid();
+          }
           if (params.expectedAccountIds !== undefined && (!Array.isArray(params.expectedAccountIds) ||
               JSON.stringify(params.expectedAccountIds) !== JSON.stringify(group.accountIds))) throw invalid();
           if (params.name !== undefined) { if (!nameOK(params.name)) throw invalid(); group.name = params.name.trim(); }

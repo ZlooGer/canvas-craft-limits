@@ -293,15 +293,15 @@ export function parseOrder(output) {
   const count = /^openai-codex\s*\((\d+) credentials?\):\s*$/mu.exec(text)?.[1];
   const accounts = new Map();
   for (const line of text.split(/\r?\n/u)) {
-    const match = /^\s*#(\d+)\s+(.+?)\s+(?:oauth|api[-_]key|token)\s+id=([a-f0-9]{6,64})\s+priority=\d+\s+(.*)$/iu.exec(line);
+    const match = /^\s*#(\d+)\s+(.+?)\s+(oauth|api[-_]key|token)\s+id=([a-f0-9]{6,64})\s+priority=\d+\s+(.*)$/iu.exec(line);
     if (!match) continue;
-    const [, position, rawLabel, id, details] = match;
+    const [, position, rawLabel, kind, id, details] = match;
     const label = rawLabel.trim();
     if (!label || /[\p{Cc}\p{Cf}]/u.test(label) || accounts.has(id)) throw new Error('Invalid account row');
     const status = /\bauth failed\b/iu.test(details) ? 'DEAD'
       : /\bparked\b/iu.test(details) ? 'PARKED'
       : /\b(?:rate-limited|exhausted)\b/iu.test(details) ? 'LIMITED' : 'active';
-    accounts.set(id, { id, label, position: Number(position), status });
+    accounts.set(id, Object.defineProperty({ id, label, position: Number(position), status },'oauth',{value:kind.toLowerCase()==='oauth'}));
   }
   if ((count !== undefined && Number(count) !== accounts.size) ||
       (count === undefined && /^\s*#\d+/mu.test(text))) {
@@ -538,6 +538,12 @@ function serve() {
     const { id, method, params } = request;
     if (method === 'notifications.status' && initialized) return send({id,result:terminalNotifications?.status() ?? {subscribed:false,supported:false}});
     if (!initialized) return send({ id, error: { code: -32000, message: 'Service not initialized' } });
+    if(method==='accounts.shared'){
+      if(orderRequestedAt===null&&!orderPending)void updateOrder();
+      const accounts=orderKnown?accountRows(order,feed.get().accounts,emails).filter(r=>order.get(r.id)?.oauth).map(({id,position,email,routeTag,status})=>
+        ({id,position,email,routeTag,status})):[];
+      return send({id,result:{accounts,unavailable:!orderKnown&&!orderPending}});
+    }
     if(method==='login.test'&&proxyService){
       void proxyService.testLogin(params?.route).then(result=>send({id,result}))
         .catch(()=>send({id,result:{error:'unreachable'}}));

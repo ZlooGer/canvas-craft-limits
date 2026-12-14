@@ -667,3 +667,35 @@ body #error-journal {margin-top:8px;}
 @media(prefers-reduced-motion:reduce){
  body *,body *::before,body *::after {animation:none!important;transition:none!important;}
 }
+
+.background-task[open] {display:grid; gap:.75rem; min-width:0}
+.background-task .bg-bar {display:flex;flex-wrap:wrap;gap:.45rem}
+.background-task :is(select,input,textarea,fieldset) {max-width:100%; min-width:0;box-sizing:border-box}
+.background-task select {width:100%;color:var(--text);background:var(--surface);padding:.45rem;border:1px solid var(--border)}
+.background-task pre {margin:0;white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto;max-height:42vh;min-height:6rem;user-select:text;padding:.85rem;background:#0c141c;color:#e6f4ff;font:13px/1.6 Consolas,monospace;border-radius:6px}
+.background-task fieldset {margin:.5rem 0;padding:.65rem;display:grid;gap:.55rem;border:1px solid #536478}
+.background-task legend {overflow-wrap:anywhere;font-size:.84rem}
+.background-task form {grid-template-columns:minmax(0,1fr)}
+.background-task label.bg-check {flex-direction:row;align-items:flex-start}
+.background-task label.bg-check input {width:1rem;height:1rem;flex:none;margin:0}
+.background-task form p,.background-task strong {font-size:.84rem;line-height:1.55;overflow-wrap:anywhere}
+.background-task [hidden],.background-task [role=alert]:empty {display:none!important}
+.background-task [role=alert] {color:#dc8858}
+.background-task form textarea {min-height:4rem}
+.background-task textarea {width:100%}
+.background-task label.bg-check {display:flex}
+.background-task label[hidden],.background-task form[hidden] {display:none!important}
+.group-models {display:grid;gap:.45rem;min-width:0;margin:.7rem 0;padding:.75rem;border:1px solid var(--border)}
+.account-groups .group-models label {display:grid;grid-template-columns:6rem minmax(0,1fr);padding:0}
+.group-models input,.background-task input[list] {width:100%;min-width:0;box-sizing:border-box}
+.group-models p,.group-models span,.background-task fieldset small {font-size:.78rem;color:var(--muted);margin:0;overflow-wrap:anywhere}
+.group-models button {justify-self:start}
+.account-groups fieldset.group-models {grid-template-columns:minmax(0,1fr)}
+.shared-hermes {margin:1rem 0;min-width:0}
+.shared-hermes h3 {font-size:.92rem;margin:0 0 .55rem}
+.shared-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));gap:.5rem}
+.shared-grid article {display:grid;gap:.3rem;min-width:0;overflow-wrap:anywhere;border:1px solid var(--border);padding:.75rem;font-size:.84rem;border-radius:6px}
+.shared-grid small,.shared-hermes p {font-size:.78rem;color:var(--muted)}
+body .account-identity .shared-match {display:inline-block;flex:none;color:var(--short)}
+body .account[data-cell] .account-identity:has(.shared-match) {display:flex}
+.account-groups .group-models legend {font-size:.88rem;font-weight:600}

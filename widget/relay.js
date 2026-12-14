@@ -40,6 +40,7 @@ window.AgentLimitsRelay = function ({ panel, rpc, t, group, groupId = group?.()?
     }
     const first = rows[0];
     selected.textContent=t('Группа: {0}. Аккаунт: {1}. Папка: {2}.',[selectedGroup?.name || t('Не выбрана'), first ? first.name || first.email || first.label || t('Первый доступный в очереди') : t('Первый доступный в очереди'),fields.cwd.value || t('Не указана')]);
+    if(selectedGroup?.codexModel)selected.textContent+=' Модель · '+selectedGroup.codexModel;
     if (!selectedGroup?.accountIds.length) selected.textContent+=' '+t('Добавьте аккаунт в эту группу.');
     if (pending) selected.textContent+=' '+t('Проверяем готовность сервиса…');
     submit.title=pending ? t('Дождитесь проверки сервиса.') : !selectedGroup?.accountIds.length ? t('Добавьте аккаунт в эту группу.') : '';

@@ -142,7 +142,7 @@ let confirmingRemoval = null;
 let removing = false;
 let updateTerminalPreview = () => {};
 const groupControls = !craft || codex ? window.AgentLimitsGroups({
-  panel, commands, rpc, t, accounts: () => last.accounts, changed: () => sync('usage.get'), redraw: () => draw(last),
+  panel, commands, rpc, t, codex, accounts: () => last.accounts, changed: () => sync('usage.get'), redraw: () => draw(last),
   inventoryReady: () => craft || codex || (last.orderKnown === true && !last.orderPending),
   launch: !craft && !codex ? groupId => rpc('terminal.launch', {groupId}) : null,
   coordinate: !craft && !codex ? (groupId,options={}) => rpc('coordinator.launch', {groupId,...options}) : null,
@@ -502,6 +502,8 @@ function rename(row, header, title) {
   editingLabel = editKey;
   const input = element('input');
   input.className = 'account-name-input';
+  input.placeholder='Исходное имя';
+  input.title='Очистите поле и нажмите Enter, чтобы вернуть исходное имя';
   input.value = displayName(row);
   const original = input.value;
   input.maxLength = 60;
@@ -538,11 +540,63 @@ function rename(row, header, title) {
   });
   input.addEventListener('blur', () => finish(true));
 }
+const sharedBox=codex?element('div'):null;
+let sharedRows=[],sharing=false,sharedUnavailable=false;
+if(codex){
+  sharedBox.className='shared-hermes';sharedBox.hidden=true;accounts.after(sharedBox);
+  setInterval(()=>{if(visible())void loadShared()},6000);
+}
+async function loadShared(){
+  if(!codex||sharing)return;
+  sharing=true;
+  try{
+    const reply=await host.service.request('hermes-usage','accounts.shared');
+    if(!Array.isArray(reply?.accounts))return;
+    const saved=await host.storage.get(aliasKey).catch(()=>null);
+    const names=new Map(Array.isArray(saved)?saved:[]);
+    const rows=reply.accounts.map(r=>({...r,alias:names.get(r.id)||''}));
+    if(JSON.stringify(rows)!==JSON.stringify(sharedRows)||sharedUnavailable!==!!reply.unavailable){
+      sharedUnavailable=!!reply.unavailable;sharedRows=rows;
+      if(visible())draw(last);
+    }
+  }catch{
+    if(sharedRows.length){sharedRows=[];sharedUnavailable=true;if(visible())draw(last)}
+  }
+  finally{sharing=false}
+}
+function renderShared(profiles){
+  const key=r=>r.email?.trim().toLowerCase();
+  const matched=new Set();
+  const extra=[];
+  for(const entry of sharedRows){
+    const same=key(entry)?profiles.filter(p=>key(p)===key(entry)&&['READY','LIMITED'].includes(p.status)):[];
+    if(same.length===1&&sharedRows.filter(r=>key(r)===key(entry)).length===1)matched.add(same[0].id);
+    else extra.push(entry);
+  }
+  sharedBox.replaceChildren();
+  sharedBox.hidden=!extra.length&&!sharedUnavailable;
+  if(sharedUnavailable)sharedBox.append(element('p','Список Hermes пока недоступен.'));
+  if(extra.length){
+    sharedBox.append(element('h3','Аккаунты Codex из Hermes'));
+    const grid=element('div');grid.className='shared-grid';
+    for(const entry of extra){
+      const tile=element('article');
+      tile.append(element('strong',entry.alias||entry.email||'Аккаунт '+entry.position));
+      if(entry.alias&&entry.email)tile.append(element('small',entry.email));
+      tile.append(element('small','Hermes'+(entry.routeTag?' · Прокси #'+entry.routeTag:'')));
+      if(entry.status==='DEAD')tile.append(element('small','Проверьте вход в Hermes'));
+      grid.append(tile);
+    }
+    sharedBox.append(grid,element('p','Эти записи видны через Hermes. Вход в отдельный профиль Codex CLI не подтверждён.'));
+  }
+  return matched;
+}
 function draw(snapshot) {
   if (editingLabel !== null || groupControls?.interacting() || window.AgentLimitsPanels.active()) return;
   model.hidden = !snapshot.model;
   model.textContent = snapshot.model ? t("Модель по умолчанию · {0}", [snapshot.model]) : '';
   if (!craft) prepareNames(snapshot);
+  const matched=codex?renderShared(snapshot.accounts):new Set();
   const renderCard = (row, ordered, group = null) => {
     const card = element('article');
     card.className = 'account';
@@ -601,31 +655,6 @@ function draw(snapshot) {
       header.append(grip);
     }
     header.append(title);
-    const pencil = element('button'); window.AgentLimitsPanels.icon(pencil,'edit');
-    pencil.type = 'button';
-    pencil.className = 'name-action';
-    pencil.title = t("Переименовать аккаунт");
-    pencil.setAttribute('aria-label', pencil.title);
-    pencil.addEventListener('mousedown', event => { if (editingLabel !== null) event.preventDefault(); });
-    pencil.addEventListener('click', () => rename(row, header, title));
-    header.append(pencil);
-    if (craft ? row.name : aliases.get(row.id)) {
-      const resetName = element('button'); window.AgentLimitsPanels.icon(resetName,'restore');
-      resetName.type = 'button';
-      resetName.className = 'name-action';
-      resetName.title = t("Вернуть название по умолчанию");
-      resetName.setAttribute('aria-label', resetName.title);
-      resetName.addEventListener('mousedown', event => { if (editingLabel !== null) event.preventDefault(); });
-      resetName.addEventListener('click', () => {
-        if (dragging !== null) return;
-        editingLabel = null;
-        if (craft) { void mutate('profile.rename', { accountId: row.id, name: null }); return; }
-        aliases.set(row.id, null);
-        saveNames(aliasKey, aliases);
-        draw(last);
-      });
-      header.append(resetName);
-    }
     if (Number.isInteger(row.position)) {
       const badge = element('span', `№ ${row.position}`);
       badge.className = 'position';
@@ -639,6 +668,10 @@ function draw(snapshot) {
     email.hidden = (!craft || codex) && (!row.email || row.email === displayName(row));
     if (row.email) email.title = row.email;
     const identity = element('div'); identity.className = 'account-identity'; identity.append(email);
+    if(codex&&matched.has(row.id)){
+      const badge=element('small','Hermes');badge.className='shared-match';
+      badge.title='Та же почта в Hermes и Codex';identity.prepend(badge);
+    }
     if (row.active) { const selected = element('small',t('Выбран для новых запусков')); selected.className='account-selected'; identity.append(selected); }
     const routeLabel=row.routeTag?'Прокси #'+row.routeTag:'Прокси';
     if(row.proxied||row.proxyIssue){
@@ -766,7 +799,7 @@ function draw(snapshot) {
   const selection = focused ? [focused.selectionStart, focused.selectionEnd] : null;
   accounts.replaceChildren(...(groupControls ? groupControls.render(snapshot.accounts, renderCard) : ordered.map(row => renderCard(row, ordered))));
   if (!snapshot.accounts.length) {
-    const empty = element('p',t('Нет аккаунтов. Нажмите «Войти / добавить аккаунт», затем обновите данные.'));
+    const empty = element('p',codex&&sharedRows.length?'Нет отдельных профилей Codex CLI.':t('Нет аккаунтов. Нажмите «Войти / добавить аккаунт», затем обновите данные.'));
     empty.className='empty-state'; accounts.append(empty);
   }
   for (const disabled of accounts.querySelectorAll('button:disabled')) if (!disabled.title) disabled.title=t('Действие недоступно: проверьте состояние аккаунта и обновите данные.');
@@ -841,6 +874,7 @@ async function sync(method, initial = false) {
       result = await rpc('usage.refresh');
     }
     last = result;
+    if(codex)void loadShared();
     updateTerminalPreview();
     if (groupControls) await groupControls.refresh().catch(() => {});
     if (relayControls) await relayControls.refresh().catch(() => {});
@@ -960,6 +994,7 @@ if (codex) {
   const updatePreview = () => {
     const account=last.accounts.find(row=>row.active && row.status==='READY');
     preview.textContent=t('Группа: {0}. Аккаунт: {1}. Папка: {2}.',[groupControls?.selected()?.name || t('Без группы'),account ? displayName(account) : t('Не выбран'),inputs.cwd.value || t('Не указана')]);
+    if(groupControls?.selected()?.codexModel)preview.textContent+=' Модель · '+groupControls.selected().codexModel;
     submit.disabled=creating || !account; submit.title=account ? '' : t('Сначала выберите доступный аккаунт.');
   };
   details.addEventListener('toggle',updatePreview); form.addEventListener('input',updatePreview);
@@ -981,6 +1016,7 @@ if (codex) {
       action.textContent = t("Запуск не подтверждён. Проверьте карточки перед повтором.");
     } finally { creating = false; updatePreview(); }
   };
+  window.AgentLimitsBackground?.({panel,rpc,groups:groupControls,accounts:()=>last.accounts,displayName});
 }
 let ready;
 return active => {
