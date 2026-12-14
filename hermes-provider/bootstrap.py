@@ -14,8 +14,18 @@ import threading
 
 HERE=Path(__file__).resolve().parent
 
+class MissingHostBridgeContract(ValueError):
+    def __init__(self):
+        super().__init__('HERMES_HOST_BRIDGE_MISSING: Hermes host bridge is not configured. '
+                         'Provision hermes-provider/host-bridge-contract.json locally; '
+                         'see docs/HERMES-SETUP.md. The example is not active configuration.')
+
 def qualified_contract():
-    contract = json.loads((HERE/'host-bridge-contract.json').read_text(encoding='utf-8'))
+    try:
+        text = (HERE/'host-bridge-contract.json').read_text(encoding='utf-8')
+    except FileNotFoundError:
+        raise MissingHostBridgeContract() from None
+    contract = json.loads(text)
     if contract.get('version') != 1 or contract.get('platform') != sys.platform:
         raise ValueError('Host bridge version is not qualified')
     # Pin the installed policy bundle, not a research copy or helper-only version.
@@ -231,10 +241,18 @@ def build_launch(home,launcher,source=None):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--home',required=True);parser.add_argument('--launcher')
+    parser.add_argument('--home');parser.add_argument('--launcher')
+    parser.add_argument('--check-host-bridge', action='store_true',
+                        help='Validate the local host bridge without launching Hermes or writing configuration')
     parser.add_argument('--host-hook',choices=tuple(HOST_EVENTS))
     args=parser.parse_args()
+    if not args.check_host_bridge and not args.home:
+        parser.error('--home is required unless --check-host-bridge is used')
     try:
+        qualified_contract()
+        if args.check_host_bridge:
+            print('HERMES_HOST_BRIDGE_OK')
+            return 0
         if args.host_hook:
             return run_host_hook(Path(args.home), args.host_hook)
         if not args.launcher:
@@ -264,7 +282,14 @@ def main():
                     broker.terminate()
                     try:broker.wait(timeout=3)
                     except subprocess.TimeoutExpired:broker.kill();broker.wait(timeout=3)
-    except (OSError,ValueError):
+    except MissingHostBridgeContract as error:
+        print(str(error),file=sys.stderr)
+        return 1
+    except (OSError,ValueError,KeyError,TypeError):
+        if args.check_host_bridge:
+            print('HERMES_HOST_BRIDGE_INVALID: Local host bridge qualification failed; '
+                  'see docs/HERMES-SETUP.md. No configuration was changed.',file=sys.stderr)
+            return 1
         print('Hermes не запущен: привязка группы недоступна.',file=sys.stderr)
         return 1
 

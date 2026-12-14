@@ -84,9 +84,10 @@ export function stageDriver({host, save, now, verify}) {
       'running','STAGE_RUNNING');
   }
 
-  async function inspect(task) {
+  async function inspect(task, exhausted = false) {
+    if (now() >= task.deadline) return save(task,'blocked','CHECKPOINT_TIMEOUT');
     if (!await regular(task,'checkpoint',262144)) {
-      if (now() >= task.deadline) await save(task,'blocked','CHECKPOINT_TIMEOUT');
+      if (exhausted) await save(task,'blocked','QUOTA_EXHAUSTED');
       return;
     }
     let cp;
@@ -99,6 +100,7 @@ export function stageDriver({host, save, now, verify}) {
     task.previous = {nonce:task.nonce, sessionId:task.sessionId, sha256:cp.sha256};
     if (cp.data.outcome === 'blocked') { await save(task,'blocked','STAGE_BLOCKED'); return; }
     if (cp.data.outcome === 'continue') {
+      if (exhausted) { await save(task,'blocked','QUOTA_EXHAUSTED'); return; }
       task.nonce = randomUUID();
       await begin(task);
       return;

@@ -19,6 +19,16 @@ with tempfile.TemporaryDirectory(dir=root/'.artifacts',ignore_cleanup_errors=Tru
     assert auth._auth_file_path().resolve()==home/'auth.json'
     route=dict(scheme='http',host='127.0.0.1',port=8282,username='sampleuser',password='never-display')
     tag='Hermes-'+str(uuid.uuid4())
+    before=(home/'auth.json').read_bytes()
+    with patch.dict(os.environ,ProgramFiles=str(home/'absent')), \
+         patch.object(login.subprocess,'Popen') as spawn, patch.object(login.rules,'test_route') as probe:
+        for candidate,expected in [(dict(route,password=''),'invalid'),(dict(route,username=''),'invalid'),(route,'chrome')]:
+            try:login.run(str(home),str(home),str(project),dict(tag=tag,direct=False,route=candidate))
+            except login.rules.RouteError as exc:assert str(exc)==expected,(str(exc),expected)
+            else:raise AssertionError('missing Chrome accepted')
+        spawn.assert_not_called()
+        probe.assert_not_called()
+        assert (home/'auth.json').read_bytes()==before
     try:login.options(home,dict(route,scheme='socks5'))
     except login.rules.RouteError as exc:assert str(exc)=='invalid'
     else:raise AssertionError()

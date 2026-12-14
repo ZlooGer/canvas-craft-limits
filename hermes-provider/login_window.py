@@ -60,6 +60,7 @@ def run(root,home,project,request):
     if not re.fullmatch(r'Hermes-[0-9a-f-]{36}',tag): raise ValueError()
     route=request['route']
     if route is None and request.get('direct') is not True: raise ValueError()
+    if route is not None:rules.validate(route)
     if os.environ.get('ProgramFiles'):
         chrome=Path(os.environ['ProgramFiles'])/'Google/Chrome/Application/chrome.exe'
     else:

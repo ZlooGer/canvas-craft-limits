@@ -14,6 +14,12 @@ const helper=fileURLToPath(new URL('../hermes-provider/launch_home.py',import.me
 const bootstrap=fileURLToPath(new URL('../hermes-provider/bootstrap.py',import.meta.url));
 const workerRuntime=fileURLToPath(new URL('../hermes-provider/worker_runtime.py',import.meta.url));
 const fail=()=>new Error('Не удалось подготовить Hermes только на аккаунтах этой группы.');
+const missingContract=()=>Object.assign(new Error('HERMES_HOST_BRIDGE_MISSING: Hermes host bridge is not configured. Provision hermes-provider/host-bridge-contract.json locally; see docs/HERMES-SETUP.md. The example is not active configuration.'),{code:'HERMES_HOST_BRIDGE_MISSING'});
+async function requireContract(){
+  // Lazy: Codex and other services construct this launcher without using Hermes.
+  try{const info=await lstat(fileURLToPath(new URL('../hermes-provider/host-bridge-contract.json',import.meta.url)));if(!info.isFile()||info.isSymbolicLink())throw fail();}
+  catch(error){if(error.code==='ENOENT')throw missingContract();throw error;}
+}
 async function readJSON(file){const info=await lstat(file);if(!info.isFile()||info.isSymbolicLink()||info.size>65536)throw fail();return JSON.parse(await readFile(file,'utf8'));}
 
 export function createHermesLaunch({root,authority,groups,tasks,host,executable}) {
@@ -45,6 +51,7 @@ export function createHermesLaunch({root,authority,groups,tasks,host,executable}
   }
   async function prepare(params){
     if(params.provider!=='hermes'||!uuid.test(params.sessionId)||!isAbsolute(params.cwd))throw fail();
+    await requireContract();
     const chosen=await group(params.options?.groupId);
     const program=await python();
     const homes=params.worker?join(root,'profiles'):runs;
@@ -67,6 +74,7 @@ export function createHermesLaunch({root,authority,groups,tasks,host,executable}
     return {ref:{version:1,launchId,groupId:chosen.id},label:data.label,cwd:data.cwd};
   }
   async function pluginLaunch(params,task=null){
+    await requireContract();
     const chosen=await group(params.groupId),cwd=params.cwd??homedir();
     if(typeof cwd!=='string'||!isAbsolute(cwd)||!(await lstat(cwd)).isDirectory())throw fail();
     if(!task&&params.groupIds?.length&&!params.cwd)throw fail();
@@ -139,6 +147,7 @@ export function createHermesLaunch({root,authority,groups,tasks,host,executable}
       return null;
     },
     async launch(params){
+      await requireContract();
       const chosen=await group(params?.groupId);
       if(launching.has(chosen.id))throw fail();
       launching.add(chosen.id);
@@ -156,7 +165,7 @@ export function createHermesLaunch({root,authority,groups,tasks,host,executable}
       if(step==='prepare'){
         if(!preparing.has(params.sessionId))preparing.set(params.sessionId,prepare(params));
         try{return await preparing.get(params.sessionId);}
-        catch(error){preparing.delete(params.sessionId);throw fail();}
+        catch(error){preparing.delete(params.sessionId);if(error.code==='HERMES_HOST_BRIDGE_MISSING')throw missingContract();throw fail();}
       }
       if(step==='release'){preparing.delete(params.sessionId);return null;}
       const data=await record(params);
