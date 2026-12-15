@@ -1,4 +1,11 @@
+import {createProxyService} from './proxy-service.mjs';
+import {createCoordinator} from './coordinator.mjs';
+import {createTerminalNotifications} from './terminal-notifications.mjs';
+import {createWindowsToastSender} from './windows-toast.mjs';
 import { spawn } from 'node:child_process';
+import { createGroups } from './groups.mjs';
+import { createHermesLaunch } from './hermes-launch.mjs';
+import { createTasks } from './tasks.mjs';
 import { randomUUID } from 'node:crypto';
 import { realpathSync } from 'node:fs';
 import { readFile, readdir, stat } from 'node:fs/promises';
@@ -105,6 +112,7 @@ async function configuredModel() {
 export function createFeed(read, now = Date.now, readModel = async () => null) {
   let accounts = [], status = 'empty', lastSuccess = null, checkedAt = null, running = false;
   let model = null;
+  let failure = null;
   function get() {
     const age = checkedAt === null ? MAX_AGE : Math.max(0, now() - checkedAt);
     const stale = age >= MAX_AGE && (status === 'ok' || status === 'partial');
@@ -112,7 +120,9 @@ export function createFeed(read, now = Date.now, readModel = async () => null) {
       status: running ? 'loading' : stale ? 'stale' : status,
       accounts,
       model,
+      error: failure,
       lastSuccess,
+      checkedAt,
       freshForMs: !stale && !running && (status === 'ok' || status === 'partial') ? MAX_AGE - age : 0,
       retryAfterMs: checkedAt === null ? 0 : Math.max(0, MIN_INTERVAL - age),
     };
@@ -122,10 +132,21 @@ export function createFeed(read, now = Date.now, readModel = async () => null) {
       const [output, defaultModel] = await Promise.all([read(), readModel()]);
       model = defaultModel;
       accounts = Array.isArray(output) ? output : parseUsage(output);
+      failure = null;
       status = accounts.every(row => row.fiveHour !== null && row.weekly !== null) ? 'ok' : 'partial';
       if (status === 'ok') lastSuccess = now();
     } catch (error) {
       status = error instanceof UsageError ? error.status : 'failed';
+      const causes = {
+        'Invalid account name': ['invalid-account-name', 'Повторяющиеся или некорректные имена аккаунтов в ответе Hermes.'],
+        'Unrecognized usage header': ['invalid-response', 'Формат ответа Hermes не распознан.'],
+        'No recognizable account rows': ['invalid-response', 'Hermes не вернул распознаваемые строки аккаунтов.'],
+        timeout: ['timeout', 'Hermes не ответил вовремя.'],
+        missing: ['missing', 'Исполняемый файл Hermes не найден.'],
+        unsupported: ['unsupported', 'Эта версия Hermes не поддерживает получение лимитов.'],
+      };
+      const [code, message] = causes[error?.message] ?? ['failed', 'Получение лимитов Hermes завершилось ошибкой. Проверьте соединение и состояние авторизации.'];
+      failure = { code, message, at: now() };
     } finally {
       checkedAt = now();
       running = false;
@@ -218,6 +239,7 @@ function createHermesReader() {
     order: (timeout = 22_000) => run(['auth', 'list', 'openai-codex'], timeout).then(parseOrder),
     identities: byId => run(['account', 'openai-codex', 'check'], 22_000, { allowWarnings: true }).then(output => parseIdentities(output, byId)),
     prefer: (id, position) => run(['auth', 'priority', 'openai-codex', id, String(position - 1)], 7_000),
+    remove: id => run(['auth', 'remove', 'openai-codex', id], 6_000),
     stop: () => { for (const stop of active) stop(); },
   };
 }
@@ -271,15 +293,15 @@ export function parseOrder(output) {
   const count = /^openai-codex\s*\((\d+) credentials?\):\s*$/mu.exec(text)?.[1];
   const accounts = new Map();
   for (const line of text.split(/\r?\n/u)) {
-    const match = /^\s*#(\d+)\s+(.+?)\s+(?:oauth|api[-_]key|token)\s+id=([a-f0-9]{6,64})\s+priority=\d+\s+(.*)$/iu.exec(line);
+    const match = /^\s*#(\d+)\s+(.+?)\s+(oauth|api[-_]key|token)\s+id=([a-f0-9]{6,64})\s+priority=\d+\s+(.*)$/iu.exec(line);
     if (!match) continue;
-    const [, position, rawLabel, id, details] = match;
+    const [, position, rawLabel, kind, id, details] = match;
     const label = rawLabel.trim();
     if (!label || /[\p{Cc}\p{Cf}]/u.test(label) || accounts.has(id)) throw new Error('Invalid account row');
     const status = /\bauth failed\b/iu.test(details) ? 'DEAD'
       : /\bparked\b/iu.test(details) ? 'PARKED'
       : /\b(?:rate-limited|exhausted)\b/iu.test(details) ? 'LIMITED' : 'active';
-    accounts.set(id, { id, label, position: Number(position), status });
+    accounts.set(id, Object.defineProperty({ id, label, position: Number(position), status },'oauth',{value:kind.toLowerCase()==='oauth'}));
   }
   if ((count !== undefined && Number(count) !== accounts.size) ||
       (count === undefined && /^\s*#\d+/mu.test(text))) {
@@ -297,13 +319,15 @@ export function accountRows(order, usage, emails = new Map()) {
     const metrics = usageById.get(row.id) ?? (counts.get(row.label) === 1 ? usageByLabel.get(row.label) : null);
     return {
       ...row,
-      ...(emails.has(row.id.toLowerCase()) ? { email: emails.get(row.id.toLowerCase()) } : {}),
+      ...(metrics?.email ? {email:metrics.email} : emails.has(row.id.toLowerCase()) ? { email: emails.get(row.id.toLowerCase()) } : {}),
       status: row.status === 'active' && metrics?.status ? metrics.status : row.status,
       fiveHour: metrics?.fiveHour ?? null,
       fiveHourReset: metrics?.fiveHourReset ?? null,
       weekly: metrics?.weekly ?? null,
       weeklyReset: metrics?.weeklyReset ?? null,
       reset: metrics?.reset ?? null,
+      ...(metrics?.bank?{bank:{count:metrics.bank.count,dates:metrics.bank.dates}}:{}),
+      ...(metrics?.proxied?{proxied:true,routeTag:metrics.routeTag,proxyIssue:!!metrics.proxyIssue}:{}),
     };
   });
 }
@@ -403,14 +427,27 @@ export function matchesResetTarget(expected, actual) {
 
 function serve() {
   const cli = createHermesReader();
-  const feed = createFeed(cli.read, Date.now, configuredModel);
+  let proxyService=null;
+  const feed = createFeed(async()=>{
+    if(!proxyService)return cli.read();
+    let rows;
+    try{rows=await proxyService.usage();}
+    catch(error){if(proxyService.active())throw error;return cli.read();}
+    if(!rows.length&&!proxyService.active())return cli.read();
+    const usage=parsePoolUsage(JSON.stringify(rows));
+    return usage.map((row,i)=>({...row,email:rows[i].email,bank:rows[i].bank,routeTag:rows[i].routeTag,proxied:rows[i].proxied===true,proxyIssue:rows[i].proxyIssue===true}));
+  },Date.now,configuredModel);
   const input = createInterface({ input: process.stdin });
   let initialized = false;
+  let groups = null, launcher = null, coordinator = null;
+  let terminalNotifications = null, toastSender = null;
+  const hostRequests = new Map();
   let closed = false;
   let credits = null;
   let resetTarget = null;
   let resetLabel = null;
   let resetRunning = false;
+  const offers=new Map();
   let creditsPending = false;
   let creditsRequestedAt = null;
   let priorityRunning = false;
@@ -420,7 +457,8 @@ function serve() {
   let orderRequestedAt = null;
   let emails = new Map();
   let identitiesPending = null;
-  let loginChild = null;
+  let loginChild = null, attempt=null;
+  const signingIn=()=>loginChild||['starting','opened'].includes(attempt?.state);
   function readIdentities() {
     if (!identitiesPending) {
       const next = new Map();
@@ -441,25 +479,128 @@ function serve() {
   function close() {
     if (closed) return;
     closed = true;
+    terminalNotifications?.close();
+    toastSender?.close();
+    for (const pending of hostRequests.values()) { clearTimeout(pending.timer); pending.reject(new Error('Host closed')); }
+    hostRequests.clear();
     loginChild?.kill();
+    coordinator?.close();
     cli.stop();
     input.close();
     process.stdin.pause();
   }
   const send = value => process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', ...value })}\n`);
+  const host = (method, params, timeoutMs = 15000) => new Promise((resolve, reject) => {
+    const id = `hermes-${randomUUID()}`;
+    const timer = setTimeout(() => { hostRequests.delete(id); reject(new Error('Host request unconfirmed')); }, timeoutMs);
+    hostRequests.set(id, {resolve,reject,timer}); send({id,method,params});
+  });
   input.on('line', line => {
     if (closed || line.length > 16_384) return;
     let request;
     try { request = JSON.parse(line); } catch { return; }
     if (request?.jsonrpc !== '2.0') return;
+    if (request.method === undefined && typeof request.id === 'string') {
+      const pending = hostRequests.get(request.id); if (!pending) return;
+      hostRequests.delete(request.id); clearTimeout(pending.timer);
+      request.error ? pending.reject(new Error('Host request failed')) : pending.resolve(request.result);
+      return;
+    }
     if (request.method === 'canvastty.initialize' && request.id === undefined) {
       initialized = request.params?.apiVersion === 2 && request.params?.serviceId === 'hermes-usage';
+      if (initialized && typeof request.params.dataDir === 'string' && isAbsolute(request.params.dataDir)) {
+        proxyService=createProxyService({dataDir:request.params.dataDir,install:join(localAppData(),'hermes'),
+          home:hermesHome(),known:accountId=>orderKnown&&order.has(accountId)});
+        groups = createGroups(join(request.params.dataDir, 'hermes-groups.json'), async () => {
+          if (!orderKnown || orderPending) throw new Error('Account inventory unavailable');
+          return [...order.keys()];
+        });
+        const tasks=createTasks({file:join(request.params.dataDir,'hermes-tasks.json'),groups});
+        launcher = createHermesLaunch({root:join(request.params.dataDir,'hermes-launches'),
+          authority:join(hermesHome(),'auth.json'),groups,tasks,host,executable:join(localAppData(),'hermes','bin','hermes.exe')});
+        launcher.tasks=tasks;
+        coordinator=createCoordinator({root:join(request.params.dataDir,'hermes-launches'),tasks,groups,launcher,host:(method,params)=>host(method,params,65000)});
+        void coordinator.start().catch(()=>process.stderr.write('Plugin coordinator endpoint unavailable\n'));
+        if (process.platform === 'win32' && !terminalNotifications) {
+          toastSender = createWindowsToastSender();
+          terminalNotifications = createTerminalNotifications({host,notify:note=>toastSender.send(note),report:code=>process.stderr.write(code+'\n')});
+          void terminalNotifications.start();
+        }
+      }
       return;
     }
     if (request.method === 'canvastty.shutdown' && request.id === undefined) return close();
+    if (request.method === 'canvastty.sessions.event' && request.id === undefined) {
+      if (initialized) terminalNotifications?.observe(request.params);
+      return;
+    }
     if (!Number.isSafeInteger(request.id)) return;
     const { id, method, params } = request;
+    if (method === 'notifications.status' && initialized) return send({id,result:terminalNotifications?.status() ?? {subscribed:false,supported:false}});
     if (!initialized) return send({ id, error: { code: -32000, message: 'Service not initialized' } });
+    if(method==='accounts.shared'){
+      if(orderRequestedAt===null&&!orderPending)void updateOrder();
+      const accounts=orderKnown?accountRows(order,feed.get().accounts,emails).filter(r=>order.get(r.id)?.oauth).map(({id,position,email,routeTag,status})=>
+        ({id,position,email,routeTag,status})):[];
+      return send({id,result:{accounts,unavailable:!orderKnown&&!orderPending}});
+    }
+    if(method==='login.test'&&proxyService){
+      void proxyService.testLogin(params?.route).then(result=>send({id,result}))
+        .catch(()=>send({id,result:{error:'unreachable'}}));
+      return;
+    }
+    if(method==='login.status'){
+      const result=attempt&&attempt.tag===params?.tag?attempt:{state:'expired'};
+      return send({id,result});
+    }
+    if(method==='login.start'&&proxyService){
+      if(signingIn())return send({id,result:{state:'busy'}});
+      if(!params || !(params.direct===true&&params.route===null || params.direct===false&&params.route&&typeof params.route==='object'))
+        return send({id,result:{state:'invalid'}});
+      const tag='Hermes-'+randomUUID();
+      attempt={tag,state:'starting'};
+      void proxyService.login({tag,route:params.route,direct:params.direct},state=>{attempt.state=state;})
+        .then(state=>{
+          attempt.state=state;
+          if(state==='complete'&&!closed){feed.refresh(true);void updateOrder();}
+        }).catch(()=>{attempt.state='failed';});
+      return send({id,result:attempt});
+    }
+    if(typeof method==='string'&&method.startsWith('proxy.')&&proxyService){
+      void proxyService.call(method,params).then(result=>{
+        if(!result.error&&['proxy.set','proxy.remove'].includes(method)){
+          resetTarget=resetLabel=credits=null;
+          creditsRequestedAt=null;
+          feed.refresh(true);
+        }
+        send({id,result});
+      },()=>send({id,error:{code:-32000,message:'Proxy operation unavailable'}}));
+      return;
+    }
+    if(method==='canvastty.launch.prepare'){
+      void Promise.resolve().then(()=>launcher.contribute(params)).then(result=>send({id,result}),()=>send({id,result:{refuse:{reason:'Task/group launch is not owner-approved or its trusted context is invalid.'}}}));return;
+    }
+    if(method==='coordinator.launch'){
+      void Promise.resolve().then(async()=>{if(!coordinator)throw new Error('Coordinator unavailable');await coordinator.start();return launcher.launchCoordinator(params);})
+        .then(result=>send({id,result}),()=>send({id,error:{code:-32000,message:'Запуск оркестратора плагина не подтверждён; автоматического повтора нет.'}}));return;
+    }
+    // This stdin is the host service channel. The MCP relay has no owner mutation method.
+    if(method==='task.list'||method==='task.approve'){
+      const run=method==='task.list'?coordinator.snapshot():launcher.tasks.owner(method,params);
+      void run.then(result=>send({id,result}),()=>send({id,error:{code:-32000,message:'Owner task assignment refused'}}));return;
+    }
+    if (method === 'terminal.launch' || (typeof method === 'string' && method.startsWith('canvastty.environment.'))) {
+      if (!launcher) return send({id,error:{code:-32000,message:'Group launcher unavailable'}});
+      const run = method === 'terminal.launch' ? launcher.launch(params) : launcher.environment(method.slice('canvastty.environment.'.length),params);
+      void run.then(result=>send({id,result}),()=>send({id,error:{code:-32000,message:'Запуск группы Hermes не подтверждён; автоматического повтора нет.'}}));
+      return;
+    }
+    if (typeof method === 'string' && method.startsWith('group.')) {
+      if (!groups) return send({ id, error: { code: -32000, message: 'Account groups unavailable' } });
+      void groups.dispatch(method, params).then(result => send({ id, result }),
+        () => send({ id, error: { code: -32000, message: 'Account group operation failed' } }));
+      return;
+    }
     if (method === 'settings.legacy' && params == null) {
       const keys = ['account-display-names-by-id', 'account-display-names',
         'account-display-numbers-by-id', 'account-subscription-end-dates', 'positionPinned'];
@@ -479,7 +620,9 @@ function serve() {
       return;
     }
     if (method === 'profile.login' && params == null) {
-      if (loginChild) return send({ id, result: { state: 'pending' } });
+      // An outdated widget must not silently open the user's default browser.
+      if(proxyService)return send({id,error:{code:-32602,message:'Use the Hermes sign-in card'}});
+      if (signingIn()) return send({ id, result: { state: 'pending' } });
       const env = { ...process.env, HERMES_HOME: hermesHome(), PYTHONUNBUFFERED: '1', NO_COLOR: '1' };
       delete env.ELECTRON_RUN_AS_NODE;
       const child = spawn(join(localAppData(), 'hermes', 'bin', 'hermes.exe'),
@@ -515,9 +658,23 @@ function serve() {
       });
       return;
     }
+    if(method==='reset.redeem'&&params?.accountId){
+      const offer=offers.get(params.accountId);
+      const current=feed.get();
+      const entry=current.accounts.find(a=>a.id===params.accountId);
+      if(!offer||offer.used||resetRunning||priorityRunning||params.confirmed!==true||params.offer!==offer.id||
+         !entry?.bank||!current.freshForMs||entry.bank.stamp!==offer.stamp||entry.bank.count<1)
+        return send({id,result:{outcome:'targetChanged'}});
+      offer.used=true;resetRunning=true;
+      void proxyService.redeem({accountId:entry.id,stamp:offer.stamp,confirmed:true,requestId:offer.id})
+        .then(result=>send({id,result:{outcome:result.outcome||'unconfirmed'}}),
+              ()=>send({id,result:{outcome:'unconfirmed'}}))
+        .finally(()=>{resetRunning=false;feed.refresh(true);});
+      return;
+    }
     if (method === 'reset.redeem') {
       const label = params?.label;
-      if (resetRunning || creditsPending || !resetTarget || !resetLabel || label !== resetLabel ||
+      if (proxyService?.active() || resetRunning || priorityRunning || creditsPending || !resetTarget || !resetLabel || label !== resetLabel ||
           !feed.get().accounts.some(row => row.label === label)) {
         return send({ id, error: { code: -32602, message: 'Reset unavailable' } });
       }
@@ -534,6 +691,28 @@ function serve() {
         },
         () => send({ id, result: { outcome: 'unconfirmed' } }),
       ).finally(() => { resetRunning = false; });
+      return;
+    }
+    if (method === 'profile.remove') {
+      const accountId = params?.accountId;
+      if (params?.confirmed !== true || typeof accountId !== 'string' || !/^[a-f0-9]{6,64}$/i.test(accountId) || priorityRunning || orderPending || resetRunning) {
+        return send({ id, error: { code: -32602, message: 'Confirmed account ID required' } });
+      }
+      priorityRunning = true;
+      void (async () => {
+        const before = await cli.order(3_000);
+        if (!before.has(accountId)) throw new Error('Unknown account');
+        await groups.removeProfile(accountId, async () => {
+          await cli.remove(accountId);
+          order = await cli.order(3_000);
+          orderKnown = true;
+          if (order.has(accountId) || [...before.keys()].some(key => key !== accountId && !order.has(key))) throw new Error('Removal not confirmed');
+        });
+        emails.delete(accountId);
+        feed.refresh(true);
+        return { ok: true };
+      })().then(result => send({ id, result }), () => send({ id, error: { code: -32000, message: 'Account removal not confirmed; refresh before retrying' } }))
+        .finally(() => { priorityRunning = false; });
       return;
     }
     if (method === 'priority.set') {
@@ -562,9 +741,9 @@ function serve() {
     if (method === 'usage.refresh' && !orderPending && !priorityRunning &&
         (orderRequestedAt === null || Date.now() - orderRequestedAt >= MIN_INTERVAL)) {
       void updateOrder();
-      void readIdentities().catch(() => {});
+      if(!proxyService)void readIdentities().catch(() => {});
     }
-    if (cli.supportsUsage() && !resetRunning &&
+    if (!proxyService?.active() && cli.supportsUsage() && !resetRunning &&
         (creditsRequestedAt === null || (method === 'usage.refresh' && Date.now() - creditsRequestedAt >= MAX_AGE))) {
       creditsRequestedAt = Date.now();
       creditsPending = true;
@@ -577,10 +756,21 @@ function serve() {
     }
     const snapshot = method === 'usage.refresh' ? feed.refresh() : feed.get();
     const accounts = accountRows(order, snapshot.accounts, emails);
+    for(const entry of accounts){
+      const current=snapshot.accounts.find(a=>a.id===entry.id);
+      if(!current?.bank?.count||!snapshot.freshForMs)continue;
+      let offer=offers.get(entry.id);
+      if(!offer||offer.stamp!==current.bank.stamp||offer.check!==snapshot.checkedAt){
+        offer={id:randomUUID(),stamp:current.bank.stamp,used:false,check:snapshot.checkedAt};
+        offers.set(entry.id,offer);
+      }
+      if(!offer.used&&!resetRunning)entry.bank.offer=offer.id;
+    }
+    if(proxyService?.active())resetTarget=resetLabel=credits=null;
     const status = orderPending ? 'loading' : orderKnown && !accounts.length ? 'noAccounts'
       : orderKnown && snapshot.status === 'unsupported' ? 'accountsOnly' : snapshot.status;
     send({ id, result: { ...snapshot, status, credits, creditsPending, orderPending, orderKnown,
-      identitiesPending: Boolean(identitiesPending),
+      proxyMode:!!proxyService?.active(), identitiesPending: Boolean(identitiesPending),
       canRedeemReset: Boolean(resetTarget && !creditsPending && !resetRunning),
       accounts,
     } });

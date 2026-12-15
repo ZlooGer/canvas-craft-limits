@@ -1,5 +1,16 @@
 # Agent Limits for CanvasTTY
 
+## Project authors
+
+- [@ZlooGer](https://github.com/ZlooGer) — project founder and developer.
+- [@jtgpt33-jpg](https://github.com/jtgpt33-jpg) — project co-author and developer.
+
+## 2.7.1
+
+Sign in with the default browser in direct mode, remove duplicate cards without signing out, and clear the error journal. Removing the last Hermes account also removes its saved sign-in after confirmation. Craft fallback removal only unlists the card.
+
+[Group models and background tasks](docs/AGENT-LIMITS-2.7.md) require local configuration for orchestration. The machine-specific bridge contract is not included. Live proxy OAuth and quota recovery have not been verified for this release.
+
 **English** · [Русский](README.ru.md)
 
 [![Release](https://img.shields.io/github/v/release/ZlooGer/canvas-craft-limits)](https://github.com/ZlooGer/canvas-craft-limits/releases/latest)

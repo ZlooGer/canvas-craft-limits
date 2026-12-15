@@ -1,4 +1,10 @@
 .env*
+# Private installation configuration is never part of a public snapshot.
+hermes-provider/host-bridge-contract.json
+hermes-provider/group-policy/AGENTS.md
+.development/
+.test-output/
+__pycache__/
 **/auth.json
 **/profiles.json
 **/profiles/
@@ -12,3 +18,9 @@
 *.tmp
 *.zip
 node_modules/
+
+.artifacts/
+__pycache__/
+*.pyc
+hermes-provider/host-bridge-contract.json
+hermes-proxies.*

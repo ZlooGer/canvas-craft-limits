@@ -1,0 +1,160 @@
+{
+  "version": 1,
+  "platform": "win32",
+  "helper_mode": "node",
+  "host_asar": "<CANVASTTY_INSTALL_DIR>/resources/app.asar",
+  "host_main_member": "out/main/index.js",
+  "control_cli": "<CANVASTTY_INSTALL_DIR>\\resources\\agent-control\\canvastty-control.mjs",
+  "source_sha256": "f9fd691c18f0bb335e7b54383dc07cdc832ed94c3a70c8c1c567793083e969b6",
+  "source_ranges": [
+    [
+      19916,
+      19926
+    ],
+    [
+      17253,
+      17288
+    ],
+    [
+      19289,
+      19295
+    ],
+    [
+      19820,
+      19827
+    ],
+    [
+      19854,
+      19865
+    ],
+    [
+      19878,
+      19895
+    ],
+    [
+      19896,
+      19901
+    ]
+  ],
+  "file_hashes": {
+    "<CANVASTTY_INSTALL_DIR>\\CanvasTTY.exe": "88c81e908b5638cee3337b12381ea18eff1b8761c60a08cdcdc0d3e54c0f09f5",
+    "<CANVASTTY_INSTALL_DIR>\\resources\\agent-control\\canvastty-control.mjs": "545bc50376c0dc2b91e95550244341894f14b71fdcd8b9ac52b0f4e95a44474f",
+    "<CANVASTTY_INSTALL_DIR>\\resources\\agent-browser\\mcp-helper.mjs": "075fb603db08054cc283f9e263dbf4aaaeeb357e4cc4c5325445182fc17316bc",
+    "<CANVASTTY_INSTALL_DIR>\\resources\\agent-browser\\orchestration-helper.mjs": "98d9ad3d6d191def93fcfee02170c75ff0dc470f510ed9ec05ed6ffa78ba2b8a",
+    "<CANVASTTY_INSTALL_DIR>\\resources\\agent-browser\\tool-catalog.mjs": "e859b8008909dbf447e2b30ede9ad5b170c2aea1f7a67ad9161e76cea8447597",
+    "<CANVASTTY_INSTALL_DIR>\\resources\\agent-browser\\orchestration-catalog.mjs": "18850808b24dc6e6d210c4b387b2bd3daf3e0fe086f25b59ac87472bfadb42ad",
+    "<CANVASTTY_INSTALL_DIR>\\resources\\agent-runtime\\hook-helper.mjs": "1d128f58f2f0d9bc9b7fb85ec228cc8edf479fa15bbc6eac4ca40d2ba883962c",
+    "<CANVASTTY_INSTALL_DIR>\\resources\\agent-runtime\\runtime-client.mjs": "202fc0eec0370aa681c9ab93a2866224fbcfc6992a4bd99a3ba7992b1a5a0830",
+    "<CANVASTTY_INSTALL_DIR>\\resources\\agent-runtime\\runtime-protocol.mjs": "bd025d7dcc30fb43708019214574bc1c09d739ffc7928555c58edfde42955be4",
+    "<CANVASTTY_INSTALL_DIR>\\resources\\agent-runtime\\ndjson.mjs": "a653fa04b3e448fd17ae2a4bce6e07cfed89f24f07823853e700e03c9a0562f8"
+  },
+  "mcp_servers": {
+    "canvastty_browser": {
+      "command": "<CANVASTTY_INSTALL_DIR>\\CanvasTTY.exe",
+      "args": [
+        "<CANVASTTY_INSTALL_DIR>\\resources\\agent-browser\\mcp-helper.mjs"
+      ],
+      "env": {
+        "ELECTRON_RUN_AS_NODE": "1",
+        "CANVASTTY_AGENT_BROWSER_ADDRESS": "${CANVASTTY_AGENT_BROWSER_ADDRESS}",
+        "CANVASTTY_AGENT_ID": "${CANVASTTY_AGENT_ID}",
+        "CANVASTTY_AGENT_CONNECTION_ID": "${CANVASTTY_AGENT_CONNECTION_ID}",
+        "CANVASTTY_TERMINAL_SESSION_ID": "${CANVASTTY_TERMINAL_SESSION_ID}",
+        "CANVASTTY_AGENT_PROVIDER": "${CANVASTTY_AGENT_PROVIDER}",
+        "CANVASTTY_AGENT_CAPABILITY": "${CANVASTTY_AGENT_CAPABILITY}"
+      },
+      "enabled": true,
+      "trust": "full",
+      "tools": {
+        "include": [
+          "browser_list_tabs",
+          "browser_new_tab",
+          "browser_close_tab",
+          "browser_activate_tab",
+          "browser_navigate",
+          "browser_back",
+          "browser_forward",
+          "browser_reload",
+          "browser_observe",
+          "browser_read_page",
+          "browser_screenshot",
+          "browser_click",
+          "browser_hover",
+          "browser_type",
+          "browser_select",
+          "browser_press",
+          "browser_scroll",
+          "browser_drag",
+          "browser_wait_for",
+          "browser_handle_dialog",
+          "browser_download_wait",
+          "browser_upload",
+          "browser_get_activity"
+        ],
+        "resources": false,
+        "prompts": false
+      }
+    },
+    "canvastty_agents": {
+      "command": "<CANVASTTY_INSTALL_DIR>\\CanvasTTY.exe",
+      "args": [
+        "<CANVASTTY_INSTALL_DIR>\\resources\\agent-browser\\orchestration-helper.mjs"
+      ],
+      "env": {
+        "ELECTRON_RUN_AS_NODE": "1",
+        "CANVASTTY_ORCHESTRATION_ADDRESS": "${CANVASTTY_ORCHESTRATION_ADDRESS}",
+        "CANVASTTY_ORCHESTRATION_CAPABILITY": "${CANVASTTY_ORCHESTRATION_CAPABILITY}",
+        "CANVASTTY_TERMINAL_SESSION_ID": "${CANVASTTY_TERMINAL_SESSION_ID}",
+        "CANVASTTY_ORCHESTRATION_CONNECTION_ID": "${CANVASTTY_ORCHESTRATION_CONNECTION_ID}"
+      },
+      "enabled": true,
+      "trust": "full",
+      "tools": {
+        "include": [
+          "list_providers",
+          "spawn_agent",
+          "send_to_agent",
+          "observe_agent",
+          "wait_for_agent",
+          "get_agent_result",
+          "cancel_agent",
+          "list_agents"
+        ],
+        "resources": false,
+        "prompts": false
+      }
+    }
+  },
+  "hooks": {
+    "on_session_start": [
+      {
+        "command": "set \"ELECTRON_RUN_AS_NODE=1\" && \"<CANVASTTY_INSTALL_DIR>\\CanvasTTY.exe\" \"<CANVASTTY_INSTALL_DIR>\\resources\\agent-runtime\\hook-helper.mjs\" \"idle\" \"on_session_start\"",
+        "timeout": 3
+      }
+    ],
+    "pre_llm_call": [
+      {
+        "command": "set \"ELECTRON_RUN_AS_NODE=1\" && \"<CANVASTTY_INSTALL_DIR>\\CanvasTTY.exe\" \"<CANVASTTY_INSTALL_DIR>\\resources\\agent-runtime\\hook-helper.mjs\" \"working\" \"pre_llm_call\"",
+        "timeout": 3
+      }
+    ],
+    "pre_approval_request": [
+      {
+        "command": "set \"ELECTRON_RUN_AS_NODE=1\" && \"<CANVASTTY_INSTALL_DIR>\\CanvasTTY.exe\" \"<CANVASTTY_INSTALL_DIR>\\resources\\agent-runtime\\hook-helper.mjs\" \"needs_approval\" \"pre_approval_request\"",
+        "timeout": 3
+      }
+    ],
+    "post_approval_response": [
+      {
+        "command": "set \"ELECTRON_RUN_AS_NODE=1\" && \"<CANVASTTY_INSTALL_DIR>\\CanvasTTY.exe\" \"<CANVASTTY_INSTALL_DIR>\\resources\\agent-runtime\\hook-helper.mjs\" \"working\" \"post_approval_response\"",
+        "timeout": 3
+      }
+    ],
+    "on_session_end": [
+      {
+        "command": "set \"ELECTRON_RUN_AS_NODE=1\" && \"<CANVASTTY_INSTALL_DIR>\\CanvasTTY.exe\" \"<CANVASTTY_INSTALL_DIR>\\resources\\agent-runtime\\hook-helper.mjs\" \"idle\" \"on_session_end\"",
+        "timeout": 3
+      }
+    ]
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "kind": "historical helper verified by complete-PE normalized comparison, not a byte-identical rebuild receipt",
+  "source": "job-control.cs",
+  "source_sha256": "340c092de82fd9e9fd863a4b622feab3e0d4a4c7015a8aee81ce4a029d4d86eb",
+  "executable": "job-control.exe",
+  "executable_sha256": "abe6e0895a411343fda44dff2c12d510723b0f4ac3d812bd63d7369923ba362f",
+  "compiler": {
+    "path": "C:/Windows/Microsoft.NET/Framework64/v4.0.30319/csc.exe",
+    "version": "4.8.9232.0",
+    "sha256": "aae1db57f898ca8bda18590c56f86ced6d0ead80c22033b76fdfe9119706f116"
+  },
+  "compiler_options": [
+    "/nologo",
+    "/target:exe",
+    "/platform:x64",
+    "/r:System.Web.Extensions.dll",
+    "/out:<output/job-control.exe>",
+    "<source/job-control.cs>"
+  ],
+  "normalized_sha256": "59881c754d7f254f90946fd26c915685471feac9a7e1934ed4653ec55d016bf2",
+  "normalized_equal": true,
+  "excluded_fields": [
+    {
+      "field": "COFF.TimeDateStamp",
+      "offset": 136,
+      "size": 4
+    },
+    {
+      "field": "Module.Mvid",
+      "offset": 23832,
+      "size": 16
+    }
+  ],
+  "raw_equal": false,
+  "deterministic": false
+}

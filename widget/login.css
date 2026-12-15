@@ -1,0 +1,31 @@
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+:root,:host{color-scheme:dark;font:14px/1.45 "Segoe UI",sans-serif;background:#181b1e;color:#f1f4f3}
+body{margin:0}
+main{width:min(100%,550px);margin:clamp(16px,6vh,48px) auto;padding:0 20px}
+h1{font-size:20px;font-weight:600;margin:0 0 8px}
+p{color:#bac3c7;margin:8px 0 16px}
+fieldset{border:1px solid #495458;background:#242729;border-radius:8px;min-width:0;margin:20px 0 0;padding:16px}
+input,select,button{color:inherit;background:#181b1e;font:inherit;min-width:0;width:100%;border:1px solid #515e63;border-radius:5px;padding:8px}
+input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid #bcb3e2;outline-offset:1px}
+label{min-width:0;display:grid;gap:6px;font-size:13px;font-weight:600}
+input,select{font-weight:400}
+.address,.auth,.actions{display:grid;gap:12px;margin-top:16px;grid-template-columns:104px 1fr 86px}
+.auth,.actions{grid-template-columns:1fr 1fr}
+section p{font-size:13px;margin:12px 0;color:#c5d0d3}
+.actions{border-top:1px solid #424e53;padding-top:16px}
+button{font-weight:600;cursor:pointer;background:#303638;font-size:13px}
+button:hover{border-color:#8ad0bd}
+button[type=submit]{background:#91d6c1;color:#122421;border-color:transparent;grid-column-end:-1}
+button:disabled,fieldset:disabled{opacity:.64;cursor:wait}
+header{height:60px;padding:0 15px;display:flex;align-items:center;justify-content:space-between}
+header button{width:auto}
+output{display:block;color:#9be0ca;margin-top:14px}
+output.error{color:#ffb5a2}
+@media(max-width:465px){main{padding:0 12px}.address{grid-template-columns:1fr 1fr}.address label:nth-child(2){grid-column:1/-1;grid-row:1}.actions{grid-template-columns:1fr}fieldset{padding:12px}}
+
+dialog{color:inherit;background:#181b1e;font:inherit;width:min(560px,96vw);max-width:96vw;max-height:94vh;overflow:auto;padding:0;border:1px solid #53605e;border-radius:8px}
+dialog::backdrop{background:#0009}
+dialog main{margin:24px auto}
+dialog h1{padding-right:30px}
+.close{position:absolute;right:10px;top:10px;width:28px;padding:0;font-size:19px}
