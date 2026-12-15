@@ -1,37 +1,38 @@
 # Agent Limits for CanvasTTY
 
-## Project authors
+**English** · [Русский](README.ru.md) · [Release 2.7.1](https://github.com/ZlooGer/canvas-craft-limits/releases/tag/v2.7.1) · [Install](#install)
 
-- [@ZlooGer](https://github.com/ZlooGer) — project founder and developer.
-- [@jtgpt33-jpg](https://github.com/jtgpt33-jpg) — project co-author and developer.
+**Manage Hermes and Codex accounts, organize groups by task and launch terminals from the CanvasTTY canvas.** Compare five-hour and weekly capacity and reset times before you start work.
 
-## 2.7.1
+![Hermes board with Development and Review groups, four accounts and their reset times](docs/screenshots/agent-limits.en.png)
 
-Sign in with the default browser in direct mode, remove duplicate cards without signing out, and clear the error journal. Removing the last Hermes account also removes its saved sign-in after confirmation. Craft fallback removal only unlists the card.
+*Version 2.7.1 with synthetic names, limits and dates. Some controls still use Russian labels.*
 
-[Group models and background tasks](docs/AGENT-LIMITS-2.7.md) require local configuration for orchestration. The machine-specific bridge contract is not included. Live proxy OAuth and quota recovery have not been verified for this release.
+## What you can do
 
-**English** · [Русский](README.ru.md)
+| Task | How it works |
+| --- | --- |
+| Organize groups | Create Development and Review groups, choose colors, and order accounts. One account can belong to multiple groups. |
+| Launch a terminal | Choose a Hermes group or a separate Codex profile for a new terminal. Changing priority does not restart active sessions. |
+| Run background work | Choose a working directory, enter a task and confirm the launch. For multi-stage jobs, configure handoffs between workers. |
+| Resume after a quota limit | Automatic handoff requires a verified checkpoint. Without one, review the files and stage history before resuming manually. |
+| Track subscriptions | Set account names and expiration dates. Available Hermes resets appear on the card and require confirmation before use. |
+| Sign in | Direct mode uses the default browser. Proxy mode opens a separate Chrome window. |
+| Check CraftAnything | Inspect the configured Hermes backend or use independent Codex profiles in fallback mode. Configuration alone does not identify the account serving a running task. |
 
-[![Release](https://img.shields.io/github/v/release/ZlooGer/canvas-craft-limits)](https://github.com/ZlooGer/canvas-craft-limits/releases/latest)
-![Windows](https://img.shields.io/badge/platform-Windows-blue)
-![Plugin API 2](https://img.shields.io/badge/CanvasTTY-Plugin_API_2-green)
+**Before launching Hermes groups**, configure the [local CanvasTTY bridge](docs/HERMES-SETUP.md). The machine-specific contract is not distributed. [Groups and terminals](docs/HERMES-GROUPS.md) · [Models and background tasks](docs/AGENT-LIMITS-2.7.md) · [Coordinator](docs/PLUGIN-COORDINATOR.md)
 
-Keep Hermes and CraftAnything account limits on your canvas. Install directly from GitHub in the original [CanvasTTY](https://github.com/howdeploy/CanvasTTY); no host rebuild or separate installer is required.
+## Example: implementation and review in the background
 
-![Agent Limits in English](docs/screenshots/agent-limits.en.png)
+In **Codex**, set the group models for Codex and Claude Code. Open **Background task**, select a Git repository with an initial commit and enter a shared goal. Assign implementation to Codex and review to Claude Code. You control stage order and write permissions.
 
-*Plugin content in the official CanvasTTY 2.0.0 renderer. All names, limits, dates and saved resets are synthetic. No email addresses or real account data are shown.*
+Choose models manually or delegate model selection to a lead stage. The orchestrator selects models, not assignments. Its request can consume quota. Claude Code uses your current sign-in. A background task requires a group of 1–8 profiles. You can close the panel, but CanvasTTY must stay open. Execution stops when quota runs out.
 
-## Features
+## Card removal and error log
 
-- Separate Hermes and CraftAnything tabs, with a launcher on HOME.
-- Five-hour and weekly remaining capacity, reset times and last successful refresh.
-- Account aliases, manual subscription end dates and queue priority. Drag the account handle or use Alt + arrow keys to reorder.
-- Saved resets directly on the matching Hermes account card: confirmation before spending, cancellation, and account/credit rechecks through the existing service.
-- CraftAnything backend status and a direct Codex fallback with separate profiles, sign-in, selection and launch controls.
-- English and Russian content through CanvasTTY's existing language setting, including messages, tooltips and dates.
-- Compact controls, readable labels and the existing account cards and limit rings. Accidental text selection is disabled inside the plugin; name and date fields remain editable.
+- Removing a duplicate removes only the selected card. Other cards and sign-in stay intact.
+- **Removing the last Hermes card also removes its saved sign-in** after confirmation. Craft fallback only removes the listing.
+- Expand the error log below the board to clear recorded errors without removing accounts.
 
 ## Install
 
@@ -48,7 +49,7 @@ Requirements: Windows, original CanvasTTY with Plugin API 2 (manifest minimum: 1
 4. Review the services and allow the plugin's native code in **Settings → Agents → Extension native code** for local account data and actions. Without permission, the interface explains that the service is unavailable.
 5. Click **Sign in / add account**, finish the normal browser sign-in, then click **Refresh**.
 
-For updates, use the same repository in CanvasTTY's plugin settings. The installer fetches the default branch and applies its normal validation and native-service trust checks. Changed native code may require renewed permission. [GitHub Releases](https://github.com/ZlooGer/canvas-craft-limits/releases/latest) also provides a ready-to-use ZIP, source archives and SHA-256 checksums. No npm build is needed for this plugin.
+Update from the same repository in CanvasTTY settings. No ZIP or npm build is required. Native code changes may require renewed approval.
 
 ## Show or hide the HOME tile
 
@@ -78,11 +79,14 @@ node <plugin-directory>/service/usage.mjs refresh
 
 Other commands: `add`, `login ID`, `select ID`, `rename ID NAME`, `reset ID`, `prefer ID [TARGET]`, `launch`. Use IDs from `list`; command output can contain private account information and should not be posted publicly.
 
-## SDK limits and compatibility
+## Project authors
 
-The official SDK does not expose background transparency, the outer window border or text selection in the host-owned title. An ineffective transparency slider is therefore omitted. Cards retain their existing styling. See [compatibility evidence and the API proposal](COMPATIBILITY.md).
+- [@ZlooGer](https://github.com/ZlooGer) — project founder and developer.
+- [@jtgpt33-jpg](https://github.com/jtgpt33-jpg) — project co-author and developer.
 
-Version 2.2.0 was checked against official CanvasTTY 2.0.0. Its unchanged renderer, preload and SDK passed 33 integration checks covering language changes, saved settings, cards, reset confirmation/cancellation and a 280 px layout. Service interactions used synthetic data; no real saved resets were spent. The host and installer were not rebuilt.
+## Verification and limits
+
+The window, Hermes and Codex tabs and clear button were checked in an isolated CanvasTTY instance. Live proxy OAuth and quota recovery remain unverified. [Compatibility](COMPATIBILITY.md).
 
 ## Privacy
 
