@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.7.1
+
+Thanks to project co-author [@jtgpt33-jpg](https://github.com/jtgpt33-jpg) for PRs #1 and #2. His contributions include launching terminals from Hermes groups and running background tasks.
+
+Additional fixes cover system-browser sign-in without a proxy, removing a duplicate card without signing out, Hermes account removal and clearing the error journal.
+
 ## 2.6.0 installed review snapshot — 2026-12-13
 
 - Publishes 63 byte-identical runtime files from the explicitly selected installed 2.6.0 plugin, including background/team/stage-relay/sign-in/proxy and notification code.

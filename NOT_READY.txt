@@ -1,5 +1,5 @@
-Draft review build 2.7.0 on top of PR #1. See docs/AGENT-LIMITS-2.7.md.
+2.7.1: group orchestration is not ready out of the box. See docs/AGENT-LIMITS-2.7.md.
 A machine-qualified host-bridge-contract.json must be provisioned locally.
 The example is intentionally non-executable. No personal policy or credentials are included.
-Verify live CanvasTTY embedding, external OAuth through the selected proxy and real quota recovery before release.
+External OAuth through a real proxy and real quota recovery remain unverified.
 See docs/AGENT-LIMITS-2.4.md for tests and acceptance boundaries.

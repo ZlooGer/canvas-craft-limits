@@ -1,37 +1,15 @@
 # Agent Limits for CanvasTTY
 
-## 2.7.0 review build (PR #2)
+## Project authors
 
-[Chrome sign-in fixes, group models and background jobs](docs/AGENT-LIMITS-2.7.md). Use the pinned PR archive, not main. See NOT_READY.txt for local prerequisites and outstanding checks.
+- [@ZlooGer](https://github.com/ZlooGer) — project founder and developer.
+- [@jtgpt33-jpg](https://github.com/jtgpt33-jpg) — project co-author and developer.
 
-## 2.5.0 review build
+## 2.7.1
 
-[Shared account proxies and Codex stages](docs/AGENT-LIMITS-2.5.md). The plugin looks up the existing Hermes proxy for the matching signed-in Codex profile. The staged relay checks acknowledgements and file hashes before advancing through the selected group.
+Sign in with the default browser in direct mode, remove duplicate cards without signing out, and clear the error journal. Removing the last Hermes account also removes its saved sign-in after confirmation. Craft fallback removal only unlists the card.
 
-## 2.4.3 review build
-
-[Setup, screenshots, compatibility and tests](docs/AGENT-LIMITS-2.4.md). The earlier draft added group orchestration, per-account Hermes proxy settings, browser sign-in, confirmed resets and stable group tabs. The earlier review notes below refer to previous snapshots.
-
-## Review candidate update: plugin-owned coordinator (December 10, 2026)
-
-Adds an ordinary group-bound Hermes coordinator, owner-approved worker tasks, typed MCP operations, durable same-worker WAIT/resume and task-bound SQLite result reading. It does not use CanvasTTY's native orchestrator role or expose raw host control to the model. Includes previous browser-optional launch, readable Terminal action, pending-inventory and narrowly scoped owned-hook approval fixes, plus the long-Unicode-result buffer fix.
-
-Not a stable release: the owner still sees the previous orchestration form without the coordinator launch button; task fields are disabled without an active coordinator. Live UI activation and acceptance remain unresolved despite renewed native service trust. Offline checks do not close this finding. The machine-qualified bridge contract is intentionally excluded; a non-executable example is included. See [docs/PLUGIN-COORDINATOR.md](docs/PLUGIN-COORDINATOR.md). This PR does not update main.
-
-
-## Hermes group terminals — December 10, 2026 update
-
-The group-header Terminal button starts the installed interactive Hermes with frozen group membership. Later UI selection does not rebind running terminals. A transport gate checks account ownership before physical sends; quota rotation stays within the launch snapshot and exhaustion refuses instead of falling back to the global pool. Plugin-owned launch settings do not store OAuth token copies.
-
-This remains a review candidate, not a stable release. See [implementation, evidence boundaries and activation](docs/HERMES-GROUPS.md). Only plugin files changed; CanvasTTY and Hermes core are not patched. Codex/Craft services and the existing Windows native helper are preserved.
-
-Manual file replacement in an already running CanvasTTY 2.0.0 requires an ordinary application restart when safe, followed by native-code approval. Reloading the view alone does not refresh its in-memory manifest. Activation in the current working GUI is still unverified. Installing the repository URL fetches main, not this draft branch.
-
-## История предыдущей проверки / Previous review context
-
-Review follow-up: [corrections, updated UI and verification boundaries](docs/REVIEW-FOLLOWUP.md). The latest candidate is no longer an exact snapshot of the installed plugin. Native helper source and build verification are included under native/.
-
-> This branch is a 2.3.0 review candidate, NOT a finished release. See [validation and remaining limitations](docs/VALIDATION-2.3.0.md) and [NOT_READY.txt](NOT_READY.txt). It includes compact account cards, dragging, per-group color/order settings and a bounded error log. The guide and screenshots below describe stable 2.2.0. Installing the repository URL still fetches main, not this branch. Candidate minimum host version: 2.0.0.
+[Group models and background tasks](docs/AGENT-LIMITS-2.7.md) require local configuration for orchestration. The machine-specific bridge contract is not included. Live proxy OAuth and quota recovery have not been verified for this release.
 
 **English** · [Русский](README.ru.md)
 
