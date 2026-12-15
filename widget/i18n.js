@@ -1,6 +1,8 @@
 'use strict';
 (() => {
   const english = {
+  "Квота аккаунта исчерпана. Файлы, история этапов и сохранённые контрольные точки не удалены. Без проверенной контрольной точки преемник не запускается. Для продолжения дождитесь сброса лимита, отключите эстафету и продолжите вручную в исходном терминале по последней контрольной точке и фактическим файлам. Не повторяйте завершённые этапы.": "Account quota exhausted. Files, stage history and saved checkpoints are intact. No successor starts without a verified checkpoint. Wait for the quota to reset, disable relay and resume manually in the original terminal using the last checkpoint and current files. Do not repeat completed stages.",
+  "Аккаунт этапа недоступен или его лимиты не подтверждены. Проверьте аккаунт и обновите лимиты. Для продолжения отключите эстафету и продолжите вручную по последней контрольной точке и фактическим файлам; не повторяйте завершённые этапы. Без проверенной контрольной точки автоматическая передача запрещена.": "The stage account is unavailable or its limits are unconfirmed. Check the account and refresh limits. Disable relay and resume manually using the last checkpoint and current files. Do not repeat completed stages. Automatic handoff requires a verified checkpoint.",
   "Этапы идут по порядку группы. Передача только после проверки результата и остановки исполнителя. Нужна корневая папка Git.": "Stages follow the group order. Handoff requires a verified checkpoint and a stopped worker. Use a Git repository root.",
   "Выполнить задание и проверить результат": "Complete the task and verify the result",
   "Проверить требования и подготовить план": "Review requirements and prepare a plan",
