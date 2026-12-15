@@ -20,6 +20,13 @@ with tempfile.TemporaryDirectory(dir=root/'.artifacts',ignore_cleanup_errors=Tru
     route=dict(scheme='http',host='127.0.0.1',port=8282,username='sampleuser',password='never-display')
     tag='Hermes-'+str(uuid.uuid4())
     before=(home/'auth.json').read_bytes()
+    def fake_login(**kwargs):
+        assert br.webbrowser.open('https://auth.openai.com/oauth/authorize?fixture')
+        return {'fixture':True}
+    with patch.dict(os.environ,ProgramFiles=str(home/'absent')), patch.object(os,'startfile') as start, patch.object(br,'_codex_browser_login',fake_login), patch.object(login,'save') as saved:
+        login.run(str(home),str(home),str(project),dict(tag=tag,direct=True,route=None))
+        start.assert_called_once_with('https://auth.openai.com/oauth/authorize?fixture')
+        saved.assert_called_once()
     with patch.dict(os.environ,ProgramFiles=str(home/'absent')), \
          patch.object(login.subprocess,'Popen') as spawn, patch.object(login.rules,'test_route') as probe:
         for candidate,expected in [(dict(route,password=''),'invalid'),(dict(route,username=''),'invalid'),(route,'chrome')]:
@@ -62,8 +69,10 @@ with tempfile.TemporaryDirectory(dir=root/'.artifacts',ignore_cleanup_errors=Tru
          patch.object(login.subprocess,'Popen',Window),contextlib.redirect_stdout(io.StringIO()):
         bind.return_value.server_address=('127.0.0.1',1455)
         # CanvasTTY starts plugin services without ProgramFiles.
-        with patch.dict(os.environ):
-            os.environ.pop('ProgramFiles', None)
+        fake=home/'Google/Chrome/Application/chrome.exe'
+        fake.parent.mkdir(parents=True)
+        fake.touch()
+        with patch.dict(os.environ,ProgramFiles=str(home)):
             login.run(str(home),str(home),str(project),dict(tag=tag,direct=False,route=route))
         test.assert_called_once_with(route)
     assert seen[1:]==['post','closed']

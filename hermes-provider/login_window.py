@@ -1,4 +1,4 @@
-"""Single-use Chrome window for Hermes' native loopback PKCE login."""
+"""Default browser or isolated proxy window for Hermes' native loopback PKCE login."""
 import contextlib
 import dataclasses
 import html
@@ -61,18 +61,20 @@ def run(root,home,project,request):
     route=request['route']
     if route is None and request.get('direct') is not True: raise ValueError()
     if route is not None:rules.validate(route)
-    if os.environ.get('ProgramFiles'):
-        chrome=Path(os.environ['ProgramFiles'])/'Google/Chrome/Application/chrome.exe'
-    else:
-        # CanvasTTY services may not inherit ProgramFiles. Only trust machine registration.
-        import winreg
-        try:
-            chrome=Path(winreg.QueryValue(winreg.HKEY_LOCAL_MACHINE,
-                r'SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe'))
-        except OSError:
-            raise rules.RouteError('chrome') from None
-    if not chrome.is_absolute() or chrome.name.lower()!='chrome.exe' or not chrome.is_file():
-        raise rules.RouteError('chrome')
+    chrome=None
+    if route is not None:
+        if os.environ.get('ProgramFiles'):
+            chrome=Path(os.environ['ProgramFiles'])/'Google/Chrome/Application/chrome.exe'
+        else:
+            # CanvasTTY services may not inherit ProgramFiles. Only trust machine registration.
+            import winreg
+            try:
+                chrome=Path(winreg.QueryValue(winreg.HKEY_LOCAL_MACHINE,
+                    r'SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe'))
+            except OSError:
+                raise rules.RouteError('chrome') from None
+        if not chrome.is_absolute() or chrome.name.lower()!='chrome.exe' or not chrome.is_file():
+            raise rules.RouteError('chrome')
     book=rules.ProxyBook(root)
     book.load()
     sys.path.insert(0,project)
@@ -91,9 +93,16 @@ def run(root,home,project,request):
         # Adapt only this short-lived worker. Hermes still validates state and handles PKCE.
         codex._codex_login_post=post
         child=None
+        opened=False
         def launch(url):
-            nonlocal child
+            nonlocal child,opened
             if not url.startswith('https://auth.openai.com/oauth/authorize?'):raise SystemExit(2)
+            if route is None:
+                os.startfile(url)
+                opened=True
+                print('OPENED',file=sys.__stdout__,flush=True)
+                return True
+            if chrome is None:raise rules.RouteError('chrome')
             page=path/'start.html'
             safe=html.escape(url,quote=True)
             page.write_text(f'''<!doctype html><meta charset="utf-8"><title>{tag}</title>
@@ -106,6 +115,7 @@ def run(root,home,project,request):
             child=subprocess.Popen([str(chrome),*args,page.as_uri()],stdin=subprocess.DEVNULL,
                                    stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
             bind(child.pid)
+            opened=True
             print('OPENED',file=sys.__stdout__,flush=True)
             return True
         br.webbrowser=SimpleNamespace(open=launch)
@@ -123,10 +133,10 @@ def run(root,home,project,request):
                         return
             threading.Thread(target=watch,daemon=True).start()
             return serve(server,result,**kwargs)
-        br._serve_loopback_callback=wait
+        if route is not None:br._serve_loopback_callback=wait
         try:
             creds=br._codex_browser_login(open_browser=True,timeout_seconds=300)
-            if not child:raise ValueError()
+            if not opened:raise ValueError()
             save(creds,book,route)
         finally:
             done.set()

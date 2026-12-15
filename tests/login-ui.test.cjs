@@ -5,7 +5,7 @@ const {resolve,join}=require('node:path');
 const {pathToFileURL}=require('node:url');
 const root=process.env.PROXY_TEST_PLUGIN||resolve('.');
 test('login view selects exact Chrome window, checks proxy, isolates direct selection',async()=>{
- const b=await chromium.launch({channel:'chrome',headless:true});
+ const b=await chromium.launch({channel:process.env.TEST_BROWSER||'chrome',headless:true});
  try {
   const page=await b.newPage({viewport:{width:720,height:670}});
   page.setDefaultTimeout(5000);
@@ -44,8 +44,10 @@ test('login view selects exact Chrome window, checks proxy, isolates direct sele
   assert.equal(calls[1][2].route.port,8123);
   assert.equal(calls[1][2].direct,false);
   await page.selectOption('#mode','direct');
+  assert.equal(await page.locator('button[type=submit]').innerText(),'Войти через браузер по умолчанию');
   await page.click('button[type=submit]');
   await page.getByText('Аккаунт добавлен.',{exact:false}).waitFor();
+  assert.equal(await page.evaluate(()=>calls.filter(c=>c[1]==='wanted').length),1);
   assert.deepEqual(await page.evaluate(()=>calls[5][2]),{direct:true,route:null});
  }finally{await b.close();}
 });

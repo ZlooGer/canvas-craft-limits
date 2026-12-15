@@ -5,7 +5,7 @@ const {readFileSync}=require('node:fs');
 const {resolve}=require('node:path');
 test('CanvasTTY sandbox: checked proxy starts login once',async()=>{
  const root=process.env.PROXY_TEST_PLUGIN||resolve(__dirname,'..');
- const b=await chromium.launch({channel:'chrome',headless:true});
+ const b=await chromium.launch({channel:process.env.TEST_BROWSER||'chrome',headless:true});
  try{
   const page=await b.newPage();page.setDefaultTimeout(4000);
   await page.route('**/*',r=>{
