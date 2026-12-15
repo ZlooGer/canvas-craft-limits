@@ -81,6 +81,7 @@ export function createGroups(file, inventory) {
       }
     }
   }
+  const removeProfile = Symbol('removeProfile');
   function dispatch(method, params = {}) {
     const run = queue.then(async () => {
       if (method === 'group.get' && params?.board !== true) return get();
@@ -99,6 +100,31 @@ export function createGroups(file, inventory) {
         const cells = board.cells(state, await inventory());
         if (JSON.stringify(state.board?.cells) === JSON.stringify(cells)) return state;
         state.board = { ...state.board, cells };
+      } else if (method === removeProfile) {
+        // Serialize the last-card check and sign-out with board edits.
+        const {accountId, remove} = params;
+        const copies = board.instances(state, [accountId]).filter(i => i.accountId === accountId);
+        if (copies.length !== 1) throw invalid();
+        await remove();
+        const group = state.groups.find(g => g.id === copies[0].groupId);
+        if (group) {
+          group.accountIds = group.accountIds.filter(id => id !== accountId);
+          if (group.active === accountId) group.active = null;
+        }
+        if (state.board) delete state.board.cells[copies[0].key];
+        if (JSON.stringify(state) === before) return state;
+      } else if (method === 'group.dropCard') {
+        const {accountId, groupId} = params;
+        const available = await inventory();
+        const copies = board.instances(state, available).filter(i => i.accountId === accountId);
+        if (params.confirmed !== true || !copies.some(i => i.groupId === groupId) ||
+            (available.includes(accountId) && copies.length < 2)) throw invalid();
+        const group = state.groups.find(g => g.id === groupId);
+        if (group) {
+          group.accountIds = group.accountIds.filter(id => id !== accountId);
+          if (group.active === accountId) group.active = null;
+        }
+        if (state.board) delete state.board.cells[board.key(groupId, accountId)];
       } else if (method === 'group.place') {
         const { accountId, sourceGroupId, targetAccountId, targetGroupId, cell, columns, expectedState, expectedCells } = params;
         const available = await inventory();
@@ -212,5 +238,5 @@ export function createGroups(file, inventory) {
     queue = run.catch(() => {});
     return run;
   }
-  return { get, dispatch };
+  return { get, dispatch, removeProfile: (accountId, remove) => dispatch(removeProfile, {accountId, remove}) };
 }

@@ -423,17 +423,20 @@ export function createCodexPool({ root, defaultHome, probe = nativeProbe, logout
         }
         case 'profile.remove': {
           if (params.confirmed !== true) throw failure();
-          metrics.delete(p.id);
-          const folder = await safeHome(p.id);
-          const route = routes?.active() ? await routes.route(await identity(p.id, folder)) : null;
-          await logout(p.id, folder, route);
-          const signedOut = await probe(p.id, folder, {route});
-          bindings.delete(p.id);
-          if (signedOut.status !== 'SIGNED_OUT') throw failure();
-          next.profiles = next.profiles.filter(item => item.id !== p.id);
-          if (p.id === 'default') next.defaultRemoved = true;
-          if (next.active === p.id) next.active = next.profiles.find(item => ready(metrics.get(item.id)))?.id ?? null;
-          break;
+          await groups.removeProfile(p.id, async () => {
+            metrics.delete(p.id);
+            const folder = await safeHome(p.id);
+            const route = routes?.active() ? await routes.route(await identity(p.id, folder)) : null;
+            await logout(p.id, folder, route);
+            const signedOut = await probe(p.id, folder, {route});
+            bindings.delete(p.id);
+            if (signedOut.status !== 'SIGNED_OUT') throw failure();
+            next.profiles = next.profiles.filter(item => item.id !== p.id);
+            if (p.id === 'default') next.defaultRemoved = true;
+            if (next.active === p.id) next.active = next.profiles.find(item => ready(metrics.get(item.id)))?.id ?? null;
+            await save(next);
+          });
+          return { ok: true };
         }
         default: throw failure();
       }

@@ -239,7 +239,7 @@ function createHermesReader() {
     order: (timeout = 22_000) => run(['auth', 'list', 'openai-codex'], timeout).then(parseOrder),
     identities: byId => run(['account', 'openai-codex', 'check'], 22_000, { allowWarnings: true }).then(output => parseIdentities(output, byId)),
     prefer: (id, position) => run(['auth', 'priority', 'openai-codex', id, String(position - 1)], 7_000),
-    remove: id => run(['account', 'openai-codex', 'remove', id, '--yes'], 6_000),
+    remove: id => run(['auth', 'remove', 'openai-codex', id], 6_000),
     stop: () => { for (const stop of active) stop(); },
   };
 }
@@ -702,10 +702,12 @@ function serve() {
       void (async () => {
         const before = await cli.order(3_000);
         if (!before.has(accountId)) throw new Error('Unknown account');
-        await cli.remove(accountId);
-        order = await cli.order(3_000);
-        orderKnown = true;
-        if (order.has(accountId) || [...before.keys()].some(key => key !== accountId && !order.has(key))) throw new Error('Removal not confirmed');
+        await groups.removeProfile(accountId, async () => {
+          await cli.remove(accountId);
+          order = await cli.order(3_000);
+          orderKnown = true;
+          if (order.has(accountId) || [...before.keys()].some(key => key !== accountId && !order.has(key))) throw new Error('Removal not confirmed');
+        });
         emails.delete(accountId);
         feed.refresh(true);
         return { ok: true };

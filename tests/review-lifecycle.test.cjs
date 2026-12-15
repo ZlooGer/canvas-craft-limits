@@ -10,7 +10,7 @@ test('review lifecycle: account settings return focus to the exact duplicate ins
 });
 test('review lifecycle: late account removal cannot close a different settings sheet',{timeout:20000},async()=>{
  const o=await open(seed,{count:3});try{const f=o.frame;await f.evaluate(()=>{const base=window.CanvasTTYPlugin.service.request;window.CanvasTTYPlugin.service.request=(service,method,params)=>method==='profile.remove'?new Promise(resolve=>{window.finishSyntheticRemoval=()=>resolve({ok:true});}):base(service,method,params);});
- await visible(f).locator('.account-more > summary').first().click();await f.locator('dialog[open]').getByRole('button',{name:'Удалить аккаунт',exact:true}).click();await f.locator('dialog[open]').getByRole('button',{name:'Подтвердить удаление',exact:true}).click();await close(o);
+ await visible(f).locator('.account[data-account-id="demo-2"] .account-more > summary').click();await f.locator('dialog[open]').getByRole('button',{name:'Удалить аккаунт',exact:true}).click();await f.locator('dialog[open]').getByRole('button',{name:'Подтвердить удаление',exact:true}).click();await close(o);
  await visible(f).locator(`[data-group-id="${groupB}"] .group-settings`).click();await f.locator('dialog[open]').waitFor();await f.evaluate(()=>window.finishSyntheticRemoval());await f.waitForFunction(()=>document.querySelector('[data-field="action"]')?.textContent.includes('удалён'));await f.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));assert.equal(await f.locator('dialog[open]').count(),1,'late completion must leave the new sheet open');
  }finally{await o.browser.close();}
 });

@@ -6,7 +6,7 @@ const {resolve}=require('node:path');
 
 test('CanvasTTY sandbox: background launch validates consent and starts once without forms',async()=>{
  const root=process.env.PROXY_TEST_PLUGIN||resolve(__dirname,'..');
- const b=await chromium.launch({channel:'chrome',headless:true});
+ const b=await chromium.launch({channel:process.env.TEST_BROWSER||'chrome',headless:true});
  try{
   const page=await b.newPage();page.setDefaultTimeout(4000);
   await page.route('**/*',r=>{

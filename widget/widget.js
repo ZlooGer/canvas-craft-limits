@@ -54,9 +54,30 @@ const errorLogReady = host.storage.get('error-journal-v1').then(rows => {
   if (Array.isArray(rows)) errorLog = rows.filter(row => row && typeof row.source === 'string' &&
     typeof row.account === 'string' && Object.hasOwn(errorReasons, row.code) && Number.isFinite(row.at)).slice(-100);
 }).catch(() => {});
+const clearErrors = document.querySelector('#error-clear');
+let clearedAt = 0;
+let journalQueue = Promise.all([errorLogReady, host.storage.get('error-cleared-at').then(value => {
+  if (Number.isFinite(value)) clearedAt = value;
+}).catch(() => {})]);
+clearErrors.onclick = () => {
+  const cutoff = Date.now();
+  clearErrors.disabled = true;
+  journalQueue = journalQueue.then(async () => {
+    const status = document.querySelector('#error-clear-status');
+    try {
+      await host.storage.set('error-cleared-at', cutoff);
+      await host.storage.set('error-journal-v1', []);
+      clearedAt = cutoff;
+      errorLog = [];
+      status.textContent = '';
+    } catch { status.textContent = t("Не удалось очистить журнал."); }
+    drawErrors();
+  });
+};
 function drawErrors() {
   const list = document.querySelector('#error-list');
   const failures = errorLog.filter(row => row.code !== 'SIGNED_OUT');
+  clearErrors.disabled = !failures.length;
   list.replaceChildren(...[...failures].reverse().map(row => {
     const item = document.createElement('li');
     item.textContent = `${dateFormatter({ dateStyle: 'short', timeStyle: 'medium' }).format(row.at)} · ${row.source}${row.account ? ` · ${row.account}` : ''}: ${errorReasons[row.code]}`;
@@ -67,7 +88,8 @@ function drawErrors() {
 }
 async function recordError(source, account, code, at = Date.now()) {
   if (code === 'SIGNED_OUT') return;
-  await errorLogReady;
+  return journalQueue = journalQueue.then(async () => {
+  if (at <= clearedAt) return;
   if (!Object.hasOwn(errorReasons, code)) code = 'failed';
   account = String(account ?? '').slice(0, 120);
   if (errorLog.some(row => row.source === source && row.account === account && row.code === code && row.at === at)) return;
@@ -75,6 +97,7 @@ async function recordError(source, account, code, at = Date.now()) {
   errorLog = errorLog.slice(-100);
   drawErrors();
   await host.storage.set('error-journal-v1', errorLog).catch(() => {});
+  });
 }
 void errorLogReady.then(drawErrors);
 window.AgentLimitsPanels.bind(document.querySelector('#error-journal'));
@@ -419,7 +442,9 @@ function proxyPanel(details,row){
   });
 }
 
-function billingRow(row, credits) {
+function billingRow(row, credits, group) {
+  const groupId = group?.id ?? null;
+  const cardOnly = groupControls?.copies(row.id) > 1;
   const wrap = element('div');
   wrap.className = 'billing';
   const billingId = craft ? `${source}:${row.id}` : row.label;
@@ -460,7 +485,7 @@ function billingRow(row, credits) {
   const remove = button(t("Удалить аккаунт"), () => {
     confirmingRemoval = row.id;
     const sheet = window.AgentLimitsPanels.active();
-    if (sheet && !sheet.querySelector('.remove-confirmation')) sheet.append(removalConfirmation(row));
+    if (sheet && !sheet.querySelector('.remove-confirmation')) sheet.append(removalConfirmation(row, groupId, cardOnly));
   });
   remove.className = 'delete-account';
   remove.setAttribute('aria-label', t("Удалить аккаунт"));
@@ -469,20 +494,30 @@ function billingRow(row, credits) {
   wrap.append(remove);
   return wrap;
 }
-function removalConfirmation(row) {
+function removalConfirmation(row, groupId, cardOnly) {
   const controls = element('div');
   controls.className = 'remove-confirmation';
   controls.setAttribute('role', 'group');
-  controls.append(element('p', t("Удалить аккаунт {0} и его сохранённую авторизацию?", [displayName(row)])));
+  controls.append(element('p', craft && !codex ? t("Убрать карточку из списка Craft? Авторизация сохранится.") : cardOnly ? t("Удалить только эту карточку? Авторизация и остальные карточки сохранятся.") : t("Удалить аккаунт {0} и его сохранённую авторизацию?", [displayName(row)])));
   const confirm = button(t("Подтвердить удаление"), async () => {
     if (removing) return;
     const removalSheet = controls.closest('dialog');
     removing = true;
     controls.querySelectorAll('button').forEach(button => { button.disabled = true; });
     try {
+      if (groupControls) {
+        const state = await rpc('group.get', {board:true});
+        const copies = window.AgentLimitsBoard.instances(state, [row.id]).filter(i => i.accountId === row.id);
+        if (!copies.some(i => i.groupId === groupId)) throw Error('Stale card');
+        if (cardOnly || copies.length > 1) {
+          await rpc('group.dropCard', {accountId:row.id, groupId, confirmed:true});
+          action.textContent = t("Карточка удалена. Авторизация сохранена.");
+          return;
+        }
+      }
       const result = await rpc('profile.remove', { accountId: row.id, confirmed: true });
       if (!result?.ok) throw new Error('Unconfirmed');
-      action.textContent = t("Аккаунт удалён.");
+      action.textContent = craft && !codex ? t("Карточка удалена. Авторизация сохранена.") : t("Аккаунт удалён.");
     } catch {
       action.textContent = errorReasons.remove;
       void recordError(source, displayName(row), 'remove');
@@ -728,8 +763,7 @@ function draw(snapshot) {
     }
     if (craft) {
       const controls = element('div');
-      accountMore.append(billingRow(row));
-      if (confirmingRemoval === row.id) accountMore.append(removalConfirmation(row));
+      accountMore.append(billingRow(row, null, group));
       controls.className = 'panel-actions';
       const select = button(row.active ? t("Выбран") : t("Выбрать"), () => mutate('profile.select', { accountId: row.id }));
       select.disabled = row.active || !(codex ? ['READY'] : ['READY','UNKNOWN']).includes(row.status);
@@ -757,10 +791,9 @@ function draw(snapshot) {
       proxyPanel(accountMore,row);
 
     }
-    const billingControl=billingRow(row,credits);
+    const billingControl=billingRow(row,credits,group);
     accountMore.querySelector('summary').after(billingControl);
     accountMore.append(billingControl.querySelector('.delete-account'));
-    if (confirmingRemoval === row.id) accountMore.append(removalConfirmation(row));
     const resets=element('div');resets.className='bank-row';
     const count=credits?.count;
     resets.append(element('span','Сбросы'),element('strong',Number.isInteger(count)?String(count):'—'));
