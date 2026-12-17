@@ -1,4 +1,4 @@
-2.12.1 review candidate. Local machine contract and personal policy excluded.
+2.12.1: local setup and verification limits. Local machine contract and personal policy excluded.
 A machine-qualified host-bridge-contract.json must be provisioned locally.
 The example is intentionally non-executable. No personal policy or credentials are included.
 External OAuth through a real proxy and real quota recovery remain unverified.

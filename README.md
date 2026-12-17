@@ -1,10 +1,10 @@
 # Agent Limits for CanvasTTY
 
-**2.12.1 · Review candidate.** Team brings Hermes and Codex together. More exposes the other tabs. This version retains chat, persistent jobs and drafts, and restores fixes for sign-in, card removal, the error log, background launches and checkpoint handling.
+**2.12.1 · Release.** Team brings Hermes and Codex together. More exposes the other tabs. This version retains chat, persistent jobs and drafts, and restores fixes for sign-in, card removal, the error log, background launches and checkpoint handling.
 
 The CLI card uses the [bundled MCP server](codex/agent_limits_mcp.py). Point Desktop to the same script using the [setup guide](codex/README.md). Embedded chat uses the scheduler directly. Group launches require a locally qualified `host-bridge-contract.json`.
 
-**English** · [Русский](README.ru.md) · [Release 2.7.1](https://github.com/ZlooGer/canvas-craft-limits/releases/tag/v2.7.1) · [Install](#install)
+**English** · [Русский](README.ru.md) · [Release 2.12.1](https://github.com/ZlooGer/canvas-craft-limits/releases/tag/v2.12.1) · [Install](#install)
 
 **Manage Hermes and Codex accounts, organize groups by task and launch terminals from the CanvasTTY canvas.** Compare five-hour and weekly capacity and reset times before you start work.
 
