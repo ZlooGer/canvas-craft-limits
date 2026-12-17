@@ -236,6 +236,13 @@ async function dispatch(method, params) {
       lastRefresh = 0;
       return { ok: true };
     }
+    case 'profile.remove': return update(state => {
+      if (params?.confirmed !== true || typeof id !== 'string' || !id) throw new Error('Confirmation required');
+      const profile = selected(state, id);
+      state.profiles.splice(state.profiles.indexOf(profile), 1);
+      if (state.active === id) state.active = null;
+      return { ok: true };
+    });
     case 'profile.rename': return update(state => {
       const p = selected(state, id);
       if (params.name !== null && typeof params.name !== 'string') throw new Error('Invalid name');

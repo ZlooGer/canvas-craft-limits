@@ -1,6 +1,9 @@
 """Project-scoped stdio MCP companion for local.agent-limits. No account IDs or launch records leave the process."""
 import json,sys,os,hashlib,uuid
 from pathlib import Path
+# MCP stdio uses UTF-8 even when Windows pipes default to the system code page.
+sys.stdin.reconfigure(encoding='utf-8')
+sys.stdout.reconfigure(encoding='utf-8')
 root=Path(os.environ['APPDATA'])/'canvastty/plugin-data/local.agent-limits'
 cli=None
 if len(sys.argv)>1:
@@ -88,7 +91,11 @@ def send(proc,data):
 def request(i,data,listing=False):
  global bridge
  if bridge is None or bridge.poll() is not None:
-  script=root.parents[1]/'plugins/local.agent-limits/service/persistent-mcp.mjs'
+  # The bundled server and adapter always come from the same package.
+  # Existing Desktop configs can still point at an external copy.
+  folder=Path(__file__).resolve().parent
+  plugin=folder.parent if folder.name=='codex' else root.parents[1]/'plugins/local.agent-limits'
+  script=plugin/'service/persistent-mcp.mjs'
   node=Path.home()/'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/bin/node.exe'
   if not node.is_file() or not script.is_file():raise ValueError()
   bridge=subprocess.Popen([node,script]+([cli] if cli else []),stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
@@ -115,7 +122,7 @@ for line in sys.stdin:
   if 'id' not in r:continue
   i=r['id']
   method=r.get('method')
-  if method=='initialize':reply(i,dict(protocolVersion=r['params']['protocolVersion'],capabilities={'tools':{}},serverInfo=dict(name='AgentLimits',version='2.12.0'),instructions=guidance()))
+  if method=='initialize':reply(i,dict(protocolVersion=r['params']['protocolVersion'],capabilities={'tools':{}},serverInfo=dict(name='AgentLimits',version='2.12.1'),instructions=guidance()))
   elif method=='ping':reply(i,{})
   elif method=='tools/list':
    try:request(i,dict(list=True),True)

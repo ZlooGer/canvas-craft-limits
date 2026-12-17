@@ -52,7 +52,7 @@ def rpc(ws,num,name,**params):
             return reply['result']
 
 def session(ws,grant):
-    rpc(ws,1,'initialize',clientInfo=dict(name='agent_limits_cli',version='2.12.0'),capabilities=dict(experimentalApi=True))
+    rpc(ws,1,'initialize',clientInfo=dict(name='agent_limits_cli',version='2.12.1'),capabilities=dict(experimentalApi=True))
     ws.send(json.dumps(dict(method='initialized')))
     token=grant()
     rpc(ws,2,'account/login/start',type='chatgptAuthTokens',**token)

@@ -7,7 +7,7 @@ test('Codex reserves space for the relay before measuring group outlines',async(
  const o=await open({selected:groupA,groups},{count:4,width:980,height:850,home:true});
  try {
    const f=o.frame;o.page.setDefaultTimeout(5000);
-   await f.locator('[data-tab=codex]').click();
+   await f.locator('#more-tools').click();await f.locator('[data-tab=codex]').click();
    await visible(f).locator('.account-group[data-region] .task-relay').first().waitFor();
    const check=async()=>{
      const rects=await visible(f).evaluate(section=>[...section.querySelectorAll('.region-contour')].map(path=>{

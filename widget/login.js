@@ -1,11 +1,11 @@
 'use strict';
 (()=>{
  const host=window.CanvasTTYPlugin;
- const markup=`<header hidden><span>Вход через Chrome</span><button id="outside" hidden>Отдельное окно</button></header>
+ const markup=`<header hidden><span>Вход через браузер</span><button id="outside" hidden>Отдельное окно</button></header>
 <main>
 <form autocomplete="off">
 <h1>Добавить аккаунт OpenAI</h1>
-<p>Откроется временное окно Chrome. Введите данные аккаунта только на странице OpenAI.</p>
+<p>Без прокси откроется браузер по умолчанию. Для входа через прокси нужен Chrome. Введите данные аккаунта только на странице OpenAI.</p>
 <fieldset>
 <label>Подключение<select id="mode"><option value="proxy">Добавить прокси</option><option value="direct">Без прокси</option></select></label>
 <section>
@@ -36,15 +36,16 @@
  const output=(msg,error=false)=>{$('output').textContent=msg;$('output').classList.toggle('error',error);};
  const errors={
    busy:'Вход уже открыт. Завершите его в первом окне.',
-   chrome:'Не удалось запустить Chrome. Проверьте установку браузера.',
+   chrome:'Для входа через прокси нужен Chrome. Проверьте установку браузера.',
    invalid:'Проверьте сервер, порт и данные прокси.',
    unreachable:'Прокси не прошёл проверку. Проверьте адрес и авторизацию.',
    store:'Не удалось прочитать или сохранить привязку. Проверьте хранилище плагина.',
    expired:'Эта попытка входа завершена. Обновите список аккаунтов.',
-   failed:'Вход не подтверждён. Проверьте окно Chrome и доступ к Hermes.'
+   failed:'Вход не подтверждён. Проверьте окно браузера и доступ к Hermes.'
  };
  function update(){
    const direct=mode.value==='direct';
+   $('button[type=submit]').textContent=direct?'Войти через браузер по умолчанию':'Войти через Chrome';
    $('section').hidden=$('#test').hidden=direct;
    for(const input of $('section').querySelectorAll('input'))input.disabled=direct;
    if(direct)$('#user').value=$('#secret').value='';
@@ -60,14 +61,14 @@
    $('#outside').hidden=true;
  }
  $('#outside').onclick=async()=>{
-   try{await detach();output('Завершите вход в отдельном окне Chrome.');}
+   try{await detach();output('Завершите вход в отдельном окне браузера.');}
    catch{$('header span').textContent='Не удалось отделить окно';}
  };
- async function track({state,tag}){
-   let started=0,search=!inline;
+ async function track({state,tag},direct){
+   let started=0,search=!inline&&!direct;
    if(!tag)return state;
    $('header').hidden=false;form.hidden=true;
-   if(inline)output('Завершите вход в отдельном окне Chrome. На вход есть 5 минут.');
+   if(!search)output('Завершите вход в отдельном окне браузера. На вход есть 5 минут.');
    while(['starting','opened'].includes(state)&&root.isConnected){
      if(state==='opened'&&search){
        started||=Date.now();
@@ -98,7 +99,7 @@
       username:$('#user').value,password:$('#secret').value};
    if(route&&!!route.username!==!!route.password)return output('Укажите логин и пароль вместе или оставьте оба поля пустыми.',true);
    fields.disabled=true;
-   output(direct?'Открываем окно Chrome…':'Проверяем прокси…');
+   output(direct?'Открываем браузер по умолчанию…':'Проверяем прокси…');
    try{
      if(test){
        const result=await rpc('test',{route});
@@ -106,7 +107,7 @@
      }
      const result=await rpc('start',{route,direct});
      $('#user').value=$('#secret').value='';
-     const state=await track(result);
+     const state=await track(result,direct);
      if(state==='complete'){
        form.reset();update();
        output('Аккаунт добавлен'+(direct?'.':', прокси закреплён.')+' Аккаунт появится и во вкладке Codex. Карточку можно закрыть.');
@@ -140,7 +141,7 @@
    wrapper.id='hermes-login-host';
    const shadow=wrapper.attachShadow({mode:'open'});
    const css=document.createElement('link');
-   css.rel='stylesheet';css.href='./login.css?v=2.8.0';
+   css.rel='stylesheet';css.href='./login.css?v=2.12.1';
    const dialog=document.createElement('dialog');
    dialog.setAttribute('aria-label','Вход в OpenAI');
    const close=document.createElement('button');

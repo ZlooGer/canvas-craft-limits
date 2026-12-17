@@ -166,7 +166,7 @@ class UsageError extends Error {
   constructor(status) { super(status); this.status = status; }
 }
 
-function createHermesReader() {
+export function createHermesReader(home = hermesHome()) {
   const active = new Set();
   let usageSupported;
   const install = join(localAppData(), 'hermes');
@@ -176,7 +176,7 @@ function createHermesReader() {
     return new Promise((resolve, reject) => {
       if (process.platform !== 'win32') return reject(new UsageError('missing'));
       // The host already filters its environment. Strip Electron's mode flag from the CLI child.
-      const env = { ...process.env, HERMES_HOME: hermesHome(), PYTHONIOENCODING: 'utf-8', NO_COLOR: '1' };
+      const env = { ...process.env, HERMES_HOME: home, PYTHONIOENCODING: 'utf-8', NO_COLOR: '1' };
       delete env.ELECTRON_RUN_AS_NODE;
       const program = poolUsage ? join(runtime, 'venv', 'Scripts', 'python.exe') : executable;
       const child = spawn(program, args, {
@@ -239,7 +239,7 @@ function createHermesReader() {
     order: (timeout = 22_000) => run(['auth', 'list', 'openai-codex'], timeout).then(parseOrder),
     identities: byId => run(['account', 'openai-codex', 'check'], 22_000, { allowWarnings: true }).then(output => parseIdentities(output, byId)),
     prefer: (id, position) => run(['auth', 'priority', 'openai-codex', id, String(position - 1)], 7_000),
-    remove: id => run(['account', 'openai-codex', 'remove', id, '--yes'], 6_000),
+    remove: id => run(['auth', 'remove', 'openai-codex', id], 6_000),
     stop: () => { for (const stop of active) stop(); },
   };
 }
@@ -702,12 +702,14 @@ function serve() {
       }
       priorityRunning = true;
       void (async () => {
-        const before = await cli.order(3_000);
-        if (!before.has(accountId)) throw new Error('Unknown account');
-        await cli.remove(accountId);
-        order = await cli.order(3_000);
-        orderKnown = true;
-        if (order.has(accountId) || [...before.keys()].some(key => key !== accountId && !order.has(key))) throw new Error('Removal not confirmed');
+        await groups.removeProfile(accountId, async () => {
+          const before = await cli.order(3_000);
+          if (!before.has(accountId)) throw new Error('Unknown account');
+          await cli.remove(accountId);
+          order = await cli.order(3_000);
+          orderKnown = true;
+          if (order.has(accountId) || [...before.keys()].some(key => key !== accountId && !order.has(key))) throw new Error('Removal not confirmed');
+        }, params);
         emails.delete(accountId);
         feed.refresh(true);
         return { ok: true };

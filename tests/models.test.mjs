@@ -55,7 +55,7 @@ test('group UI, shared Hermes cards, one rename entry, model delegation and manu
       return v;
     };
   });
-  await f.locator('[data-tab=codex]').click();
+  await f.locator('#more-tools').click();await f.locator('[data-tab=codex]').click();
   await f.locator('.shared-match').first().waitFor();
   assert.equal(await f.locator('.shared-grid article').count(),1);
   assert.match(await f.locator('.shared-grid').innerText(),/shared@example.invalid/);
@@ -82,7 +82,7 @@ test('group UI, shared Hermes cards, one rename entry, model delegation and manu
   await panel.getByLabel('Общая задача').fill('Task');
   for(let n=1;n<3;n++)await panel.getByLabel('Что сделать на этапе '+n).fill('Goal '+n);
   await panel.getByLabel('Разрешаю выбранным').check();
-  await panel.locator('[type=submit]').click();
+  await panel.getByRole('button',{name:'Запустить в фоне',exact:true}).click();
   const plan=await f.evaluate(()=>window.plan);
   assert.equal(plan.planner,0);assert.equal(plan.stages[0].model,'sol-test');
   assert.equal(plan.stages[1].auto,true);assert.equal(plan.stages[1].model,'');

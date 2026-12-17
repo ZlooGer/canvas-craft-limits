@@ -36,6 +36,8 @@ const errorReasons = {
   failed: t("Получение лимитов завершилось ошибкой. Проверьте соединение и авторизацию."),
 };
 const relayReasons = {
+  QUOTA_EXHAUSTED: t("Квота аккаунта исчерпана. Файлы, история этапов и сохранённые контрольные точки не удалены. Без проверенной контрольной точки преемник не запускается. Для продолжения дождитесь сброса лимита, отключите эстафету и продолжите вручную в исходном терминале по последней контрольной точке и фактическим файлам. Не повторяйте завершённые этапы."),
+  ACCOUNT_UNAVAILABLE: t("Аккаунт этапа недоступен или его лимиты не подтверждены. Проверьте аккаунт и обновите лимиты. Для продолжения отключите эстафету и продолжите вручную по последней контрольной точке и фактическим файлам; не повторяйте завершённые этапы. Без проверенной контрольной точки автоматическая передача запрещена."),
   CHECKPOINT_TIMEOUT: t("Контрольная точка не подтверждена вовремя. Преемник не запущен."),
   HANDOFF_NOT_CONFIRMED: t("Передача не подтверждена. Автоматический повтор остановлен; проверьте карточки."),
   NO_SUCCESSOR: t("В группе нет следующего аккаунта с подтверждёнными лимитами."),
@@ -52,9 +54,30 @@ const errorLogReady = host.storage.get('error-journal-v1').then(rows => {
   if (Array.isArray(rows)) errorLog = rows.filter(row => row && typeof row.source === 'string' &&
     typeof row.account === 'string' && Object.hasOwn(errorReasons, row.code) && Number.isFinite(row.at)).slice(-100);
 }).catch(() => {});
+const clearErrors = document.querySelector('#error-clear');
+let clearedAt = 0;
+let journalQueue = Promise.all([errorLogReady, host.storage.get('error-cleared-at').then(value => {
+  if (Number.isFinite(value)) clearedAt = value;
+}).catch(() => {})]);
+clearErrors.onclick = () => {
+  const cutoff = Date.now();
+  clearErrors.disabled = true;
+  journalQueue = journalQueue.then(async () => {
+    const status = document.querySelector('#error-clear-status');
+    try {
+      await host.storage.set('error-cleared-at', cutoff);
+      await host.storage.set('error-journal-v1', []);
+      clearedAt = cutoff;
+      errorLog = [];
+      status.textContent = '';
+    } catch { status.textContent = t("Не удалось очистить журнал."); }
+    drawErrors();
+  });
+};
 function drawErrors() {
   const list = document.querySelector('#error-list');
   const failures = errorLog.filter(row => row.code !== 'SIGNED_OUT');
+  clearErrors.disabled = !failures.length;
   list.replaceChildren(...[...failures].reverse().map(row => {
     const item = document.createElement('li');
     item.textContent = `${dateFormatter({ dateStyle: 'short', timeStyle: 'medium' }).format(row.at)} · ${row.source}${row.account ? ` · ${row.account}` : ''}: ${errorReasons[row.code]}`;
@@ -65,14 +88,16 @@ function drawErrors() {
 }
 async function recordError(source, account, code, at = Date.now()) {
   if (code === 'SIGNED_OUT') return;
-  await errorLogReady;
-  if (!Object.hasOwn(errorReasons, code)) code = 'failed';
-  account = String(account ?? '').slice(0, 120);
-  if (errorLog.some(row => row.source === source && row.account === account && row.code === code && row.at === at)) return;
-  errorLog.push({ source, account, code, at });
-  errorLog = errorLog.slice(-100);
-  drawErrors();
-  await host.storage.set('error-journal-v1', errorLog).catch(() => {});
+  return journalQueue = journalQueue.then(async () => {
+    if (at <= clearedAt) return;
+    if (!Object.hasOwn(errorReasons, code)) code = 'failed';
+    account = String(account ?? '').slice(0, 120);
+    if (errorLog.some(row => row.source === source && row.account === account && row.code === code && row.at === at)) return;
+    errorLog.push({ source, account, code, at });
+    errorLog = errorLog.slice(-100);
+    drawErrors();
+    await host.storage.set('error-journal-v1', errorLog).catch(() => {});
+  });
 }
 void errorLogReady.then(drawErrors);
 window.AgentLimitsPanels.bind(document.querySelector('#error-journal'));
@@ -138,7 +163,6 @@ const billing = new Map();
 const billingFormat = dateFormatter({ dateStyle: 'short', timeZone: 'UTC' });
 
 let applyingReset = false;
-let confirmingRemoval = null;
 let removing = false;
 let updateTerminalPreview = () => {};
 const groupControls = !craft || codex ? window.AgentLimitsGroups({
@@ -419,7 +443,9 @@ function proxyPanel(details,row){
   });
 }
 
-function billingRow(row, credits) {
+function billingRow(row, credits, group) {
+  const groupId = group?.id ?? null;
+  const expectedPlacements = groupControls?.placements(row.id);
   const wrap = element('div');
   wrap.className = 'billing';
   const billingId = craft ? `${source}:${row.id}` : row.label;
@@ -457,43 +483,56 @@ function billingRow(row, credits) {
     if (changed) draw(last);
   });
   wrap.append(input);
-  const remove = button(t("Удалить аккаунт"), () => {
-    confirmingRemoval = row.id;
+  const removeLabel = (expectedPlacements?.length > 1 || (craft && !codex)) ? t("Убрать карточку") : t("Удалить аккаунт");
+  const remove = button(removeLabel, () => {
     const sheet = window.AgentLimitsPanels.active();
-    if (sheet && !sheet.querySelector('.remove-confirmation')) sheet.append(removalConfirmation(row));
+    if (sheet && !sheet.querySelector('.remove-confirmation')) sheet.append(removalConfirmation(row, groupId, expectedPlacements));
   });
   remove.className = 'delete-account';
-  remove.setAttribute('aria-label', t("Удалить аккаунт"));
-  remove.title = t("Удалить аккаунт");
+  remove.setAttribute('aria-label', removeLabel);
+  remove.title = removeLabel;
   remove.disabled = removing;
   wrap.append(remove);
   return wrap;
 }
-function removalConfirmation(row) {
+function removalConfirmation(row, groupId, expectedPlacements) {
+  const cardOnly = expectedPlacements?.length > 1;
   const controls = element('div');
   controls.className = 'remove-confirmation';
   controls.setAttribute('role', 'group');
-  controls.append(element('p', t("Удалить аккаунт {0} и его сохранённую авторизацию?", [displayName(row)])));
+  const question = craft && !codex ? t("Убрать карточку из списка Craft? Авторизация сохранится.")
+    : cardOnly ? t("Удалить только эту карточку? Авторизация и остальные карточки сохранятся.")
+    : t("Удалить аккаунт {0} и его сохранённую авторизацию?", [displayName(row)]);
+  controls.append(element('p', question));
   const confirm = button(t("Подтвердить удаление"), async () => {
     if (removing) return;
     const removalSheet = controls.closest('dialog');
     removing = true;
     controls.querySelectorAll('button').forEach(button => { button.disabled = true; });
     try {
-      const result = await rpc('profile.remove', { accountId: row.id, confirmed: true });
+      const params = { accountId: row.id, confirmed: true };
+      if (groupControls) {
+        if (!expectedPlacements?.includes(window.AgentLimitsBoard.key(groupId, row.id))) throw Error('Stale card');
+        Object.assign(params, {groupId, expectedPlacements});
+        if (cardOnly) {
+          await rpc('group.dropCard', params);
+          action.textContent = t("Карточка удалена. Авторизация сохранена.");
+          return;
+        }
+      }
+      const result = await rpc('profile.remove', params);
       if (!result?.ok) throw new Error('Unconfirmed');
-      action.textContent = t("Аккаунт удалён.");
+      action.textContent = craft && !codex ? t("Карточка удалена. Авторизация сохранена.") : t("Аккаунт удалён.");
     } catch {
       action.textContent = errorReasons.remove;
       void recordError(source, displayName(row), 'remove');
     } finally {
       removing = false;
-      confirmingRemoval = null;
       if (removalSheet?.open) removalSheet.close();
       await sync('usage.get');
     }
   });
-  const cancel = button(t("Отмена"), () => { confirmingRemoval = null; controls.remove(); });
+  const cancel = button(t("Отмена"), () => { controls.remove(); });
   confirm.disabled = cancel.disabled = removing;
   controls.append(confirm, cancel);
   return controls;
@@ -728,8 +767,7 @@ function draw(snapshot) {
     }
     if (craft) {
       const controls = element('div');
-      accountMore.append(billingRow(row));
-      if (confirmingRemoval === row.id) accountMore.append(removalConfirmation(row));
+      accountMore.append(billingRow(row, null, group));
       controls.className = 'panel-actions';
       const select = button(row.active ? t("Выбран") : t("Выбрать"), () => mutate('profile.select', { accountId: row.id }));
       select.disabled = row.active || !(codex ? ['READY'] : ['READY','UNKNOWN']).includes(row.status);
@@ -757,12 +795,12 @@ function draw(snapshot) {
       const feedback=element('p','');
       feedback.setAttribute('role','status');
       const again=button('Перезайти',async()=>{
-        feedback.textContent='Открываем Chrome с сохранёнными настройками…';
+        feedback.textContent='Открываем браузер с сохранёнными настройками…';
         try {
           const request=(method,params)=>host.service.request('hermes-usage','login.'+method,params);
           let {state,tag}=await request('reauth',{accountId:row.id});
           while(tag && ['starting','opened'].includes(state)){
-            if(state==='opened')feedback.textContent='Войдите в тот же аккаунт в Chrome. На вход есть 5 минут.';
+            if(state==='opened')feedback.textContent='Войдите в тот же аккаунт в браузере. На вход есть 5 минут.';
             await new Promise(resolve=>setTimeout(resolve,750));
             state=(await request('status',{tag})).state;
           }
@@ -776,10 +814,9 @@ function draw(snapshot) {
       proxyPanel(accountMore,row);
 
     }
-    const billingControl=billingRow(row,credits);
+    const billingControl=billingRow(row,credits,group);
     accountMore.querySelector('summary').after(billingControl);
     accountMore.append(billingControl.querySelector('.delete-account'));
-    if (confirmingRemoval === row.id) accountMore.append(removalConfirmation(row));
     const resets=element('div');resets.className='bank-row';
     const count=credits?.count;
     resets.append(element('span','Сбросы'),element('strong',Number.isInteger(count)?String(count):'—'));
@@ -832,7 +869,7 @@ function draw(snapshot) {
   else updated.removeAttribute('datetime');
   accounts.dataset.freshness = ['ok','accountsOnly','noAccounts','partial'].includes(snapshot.status) ? 'current' : 'unconfirmed';
 }
-document.addEventListener('agent-limits-panel-close', () => { confirmingRemoval = null; draw(last); });
+document.addEventListener('agent-limits-panel-close', () => { draw(last); });
 async function redeemReset(label,selection=null) {
   if (applyingReset) return;
   applyingReset = true;

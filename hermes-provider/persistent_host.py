@@ -101,7 +101,7 @@ def session(p,child,grant,book):
         child.stdin.flush()
     def request(n,name,**params):send(id=n,method=name,params=params)
     def message(text):return [dict(type='text',text=text)]
-    request(1,'initialize',clientInfo=dict(name='agent_limits',version='2.12.0'),capabilities=dict(experimentalApi=True))
+    request(1,'initialize',clientInfo=dict(name='agent_limits',version='2.12.1'),capabilities=dict(experimentalApi=True))
     thread=turn=final=None
     step='INIT'
     pending={}

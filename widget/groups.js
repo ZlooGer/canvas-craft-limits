@@ -583,6 +583,7 @@ window.AgentLimitsGroups = function ({ panel, commands, rpc, t, codex=false, acc
     return cards.sort((a,b) => Number(a.style.order) - Number(b.style.order));
   }
   function interacting() { return Boolean(drag) || (!busy && Boolean(window.AgentLimitsPanels.active())); }
-  return { refresh, render, interacting, all: () => state?.groups ?? [], selected: () => state?.groups.find(g => g.id === state.selected) ?? null };
+  const placements = id => state ? board.instances(state, [id]).filter(i => i.accountId === id).map(i => i.key) : [];
+  return { refresh, render, interacting, placements, all: () => state?.groups ?? [], selected: () => state?.groups.find(g => g.id === state.selected) ?? null };
 };
 

@@ -1,6 +1,11 @@
 # Changelog
 
-**2.12.0 — review snapshot, not a release.** Team brings Hermes and Codex together. More exposes the other tabs. This snapshot adds orchestrator chat and persistent jobs. Personal rules and the machine contract are excluded. Group launches require a locally qualified `host-bridge-contract.json`. The release instructions below describe 2.7.1.
+## 2.12.1
+
+- Preserve sign-in and neighboring cards when removing one duplicate. Reject stale confirmations. Restore Hermes removal, Craft unlisting and error log clearing.
+- Use the default browser for direct sign-in and reauthentication. Keep proxy sign-in isolated in Chrome.
+- Restore background launch in sandboxed frames, checkpoint deadlines and both quota windows.
+- Validate and use the bundled MCP server before creating a CLI card. Retain Team, chat and drafts from 2.12.0. Add an unpacked distribution check.
 
 ## 2.7.1
 

@@ -100,7 +100,7 @@ test('panel stays live after closing and reopening, narrow and wide layouts',asy
     const service=window.CanvasTTYPlugin.service,base=service.request;
     service.request=(s,m,p)=>m.startsWith('background.')?window.bg(m,p):base(s,m,p);
   });
-  await f.locator('[data-tab=codex]').click();
+  await f.locator('#more-tools').click();await f.locator('[data-tab=codex]').click();
   const openPanel=()=>f.locator('.background-task summary').click();
   await openPanel();
   await f.locator('.background-task fieldset').first().waitFor();

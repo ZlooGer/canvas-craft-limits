@@ -1,6 +1,8 @@
 import {randomUUID} from 'node:crypto';
 import {join,resolve} from 'node:path';
-import {mkdir,realpath,writeFile,rename} from 'node:fs/promises';
+import {mkdir,realpath,writeFile,rename,stat} from 'node:fs/promises';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
 import {homedir} from 'node:os';
 import {atomic,read,check} from './persistent.mjs';
@@ -9,13 +11,40 @@ const pluginId='local.agent-limits', kind='codex-orchestrator';
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const same=(a,b)=>typeof a==='string'&&typeof b==='string'&&resolve(a).toLowerCase()===resolve(b).toLowerCase();
 const unavailable='Сессия оркестратора недоступна. Запустите её из вкладки «Команда».';
-export function orchestrator({data,authority,host,routes,executable}){
+const run = promisify(execFile);
+const pluginRoot = fileURLToPath(new URL('../',import.meta.url));
+const dependencies = join(homedir(),'.cache','codex-runtimes','codex-primary-runtime','dependencies');
+const installed = {
+  companion: join(pluginRoot,'codex','agent_limits_mcp.py'),
+  adapter: join(pluginRoot,'service','persistent-mcp.mjs'),
+  python: join(dependencies,'python','python.exe'),
+  node: join(dependencies,'node','bin','node.exe'),
+};
+
+async function preflight({companion,adapter,python,node}) {
+  const file = path => stat(path).then(info => info.isFile() && info.size > 0, () => false);
+  check(await file(companion) && await file(adapter),
+    'В плагине отсутствуют файлы MCP. Установите полный комплект с codex/agent_limits_mcp.py и service/persistent-mcp.mjs.');
+  const options = {windowsHide:true, timeout:5000, maxBuffer:65536};
+  const pythonError = 'Не удалось запустить Python для MCP. Проверьте python/python.exe в среде Codex по инструкции codex/README.md.';
+  const nodeError = 'Не удалось запустить Node.js для MCP. Проверьте node/bin/node.exe в среде Codex по инструкции codex/README.md.';
+  check(await file(python), pythonError);
+  check(await file(node), nodeError);
+  await Promise.all([
+    run(python,['-I','-B','-c','import sys; compile(open(sys.argv[1],"rb").read(),sys.argv[1],"exec")',companion],options)
+      .catch(()=>check(false,pythonError)),
+    run(node,['--check',adapter],options).catch(()=>check(false,nodeError)),
+  ]);
+}
+
+export function orchestrator({data,authority,host,routes,executable,mcp=installed}){
   const base=join(data,'persistent','cli'),tickets=new Map();
   const path=id=>{check(uuid.test(id),unavailable);return join(base,id)};
   async function launch({cwd,lead,members}){
     const ticketId=randomUUID(),ticket={cwd,lead,members};
     await routes.runtime().catch(()=>check(false,'Не найдено окружение Hermes для подключения ведущего.'));
     await executable().catch(()=>check(false,'Не найден исполняемый файл Codex CLI.'));
+    await preflight(mcp);
     tickets.set(ticketId,ticket);
     // CanvasTTY acknowledges card creation before asking for environment.prepare.
     const expiry=setTimeout(()=>tickets.delete(ticketId),60000);expiry.unref();
@@ -48,8 +77,7 @@ export function orchestrator({data,authority,host,routes,executable}){
     await mkdir(home);
     const {cwd,lead,members}=ticket;
     const saved={sessionId,key:randomUUID(),cwd,lead,members,authority};
-    const companion=join(homedir(),'.codex','agent-limits','agent_limits_mcp.py');
-    const python=join(homedir(),'.cache','codex-runtimes','codex-primary-runtime','dependencies','python','python.exe');
+    const {companion,python}=mcp;
     const config=[
       ...(lead.model?['model = '+JSON.stringify(lead.model)]:[]),
       '[windows]','sandbox = "unelevated"',
