@@ -14,7 +14,7 @@ class Accounting(c.Structure):
     _fields_ = [('time',c.c_int64*4),('faults',w.DWORD),('total',w.DWORD),
                 ('active',w.DWORD),('terminated',w.DWORD)]
 
-def supervisor():
+def supervisor(interactive=None):
     kernel=c.WinDLL('kernel32',use_last_error=True)
     def api(name,ret,*args):
         f=getattr(kernel,name)
@@ -31,18 +31,36 @@ def supervisor():
         raise OSError()
     payload=sys.stdin.buffer.readline(1000000)
     if not payload.endswith(b'\n'): raise ValueError()
-    worker=subprocess.Popen([sys.executable,'-I','-B',__file__,'worker'],stdin=subprocess.PIPE)
+    worker=subprocess.Popen([sys.executable,'-I','-B',interactive or __file__,'worker'],stdin=subprocess.PIPE)
     try:
         # Worker blocks on stdin until containment is established.
         if not api('AssignProcessToJobObject',w.BOOL,w.HANDLE,w.HANDLE)(handle,int(worker._handle)):
             raise OSError()
         def cancel():
-            os.read(0,1)
+            if interactive:
+                try:
+                    while line:=os.read(0,65536):
+                        worker.stdin.write(line)
+                        worker.stdin.flush()
+                except OSError:
+                    pass
+            else:
+                os.read(0,1)
             terminate(handle,90)
-        threading.Thread(target=cancel,daemon=True).start()
         worker.stdin.write(payload)
-        worker.stdin.close()
+        if interactive:worker.stdin.flush()
+        else:worker.stdin.close()
+        threading.Thread(target=cancel,daemon=True).start()
         result=worker.wait()
+        # A stock Hermes gateway remains for 10 minutes after chat exits.
+        # It belongs only to this turn. Close and verify the whole job before publishing.
+        if interactive:
+            import time
+            terminate(handle,90)
+            for _ in range(100):
+                stats=Accounting()
+                if query(handle,1,c.byref(stats),c.sizeof(stats),None) and not stats.active:break
+                time.sleep(.02)
         stats=Accounting()
         if not query(handle,1,c.byref(stats),c.sizeof(stats),None) or stats.active: return 91
         return result
@@ -90,3 +108,6 @@ def invoke():
 if __name__=='__main__':
     try: sys.exit(invoke() if sys.argv[1:]==['worker'] else supervisor())
     except Exception: sys.exit(92)
+
+
+

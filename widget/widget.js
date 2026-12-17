@@ -89,14 +89,14 @@ function drawErrors() {
 async function recordError(source, account, code, at = Date.now()) {
   if (code === 'SIGNED_OUT') return;
   return journalQueue = journalQueue.then(async () => {
-  if (at <= clearedAt) return;
-  if (!Object.hasOwn(errorReasons, code)) code = 'failed';
-  account = String(account ?? '').slice(0, 120);
-  if (errorLog.some(row => row.source === source && row.account === account && row.code === code && row.at === at)) return;
-  errorLog.push({ source, account, code, at });
-  errorLog = errorLog.slice(-100);
-  drawErrors();
-  await host.storage.set('error-journal-v1', errorLog).catch(() => {});
+    if (at <= clearedAt) return;
+    if (!Object.hasOwn(errorReasons, code)) code = 'failed';
+    account = String(account ?? '').slice(0, 120);
+    if (errorLog.some(row => row.source === source && row.account === account && row.code === code && row.at === at)) return;
+    errorLog.push({ source, account, code, at });
+    errorLog = errorLog.slice(-100);
+    drawErrors();
+    await host.storage.set('error-journal-v1', errorLog).catch(() => {});
   });
 }
 void errorLogReady.then(drawErrors);
@@ -128,16 +128,16 @@ document.querySelector('#panel-commands').append(commands);
 const field = name => panel.querySelector(`[data-field="${name}"]`) ?? commands.querySelector(`[data-field="${name}"]`);
 const refresh = field('refresh'), accounts = field('accounts'), status = field('status');
 const updated = field('updated'), model = field('model'), action = field('action');
-const source = codex ? 'Codex' : craft ? 'CraftAnything' : 'Hermes';
+const source = codex ? 'Codex' : craft ? 'CraftAnything' : 'Команда';
 const rpc = (method, params) => host.service.request(codex ? 'codex-usage' : craft ? 'craft-usage' : 'hermes-usage', method, params);
 const visible = () => !panel.hidden && !document.hidden;
 const dateFormat = dateFormatter({ dateStyle: 'short', timeStyle: 'medium' });
 const resetFormat = dateFormatter({day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
 const statusText = {
   empty: t("Нет данных. Нажмите «Обновить»."),
-  loading: t("Получаем данные из Hermes…"),
+  loading: t("Обновляем аккаунты…"),
   accountsOnly: t("Аккаунты и порядок загружены. Лимиты по аккаунтам недоступны в этой версии Hermes."),
-  noAccounts: t("В профиле Hermes нет авторизованных аккаунтов OpenAI Codex."),
+  noAccounts: t("Нет подключённых аккаунтов OpenAI."),
   ok: t("Остаток по двум окнам лимита."),
   partial: t("Нет данных для некоторых лимитов."),
   stale: t("Показаны последние данные. Запрашиваем свежие, когда плитка видна."),
@@ -163,7 +163,6 @@ const billing = new Map();
 const billingFormat = dateFormatter({ dateStyle: 'short', timeZone: 'UTC' });
 
 let applyingReset = false;
-let confirmingRemoval = null;
 let removing = false;
 let updateTerminalPreview = () => {};
 const groupControls = !craft || codex ? window.AgentLimitsGroups({
@@ -173,6 +172,8 @@ const groupControls = !craft || codex ? window.AgentLimitsGroups({
   coordinate: !craft && !codex ? (groupId,options={}) => rpc('coordinator.launch', {groupId,...options}) : null,
   report: () => { void recordError(source, '', 'action'); action.textContent = t("Не удалось выполнить действие. Проверьте разрешение нативного сервиса."); },
 }) : null;
+const persistent=!craft&&!codex?window.AgentLimitsPersistent({panel,groups:groupControls,accounts:()=>last.accounts,displayName,
+  refresh:async()=>{await groupControls.refresh();draw(last)}}):null;
 const relayPanels = new Map();
 const orphanRelay = codex ? window.AgentLimitsRelay({ panel, rpc, t,
   isOrphan: id => !groupControls.all().some(group => group.id === id),
@@ -444,7 +445,7 @@ function proxyPanel(details,row){
 
 function billingRow(row, credits, group) {
   const groupId = group?.id ?? null;
-  const cardOnly = groupControls?.copies(row.id) > 1;
+  const expectedPlacements = groupControls?.placements(row.id);
   const wrap = element('div');
   wrap.className = 'billing';
   const billingId = craft ? `${source}:${row.id}` : row.label;
@@ -482,40 +483,44 @@ function billingRow(row, credits, group) {
     if (changed) draw(last);
   });
   wrap.append(input);
-  const remove = button(t("Удалить аккаунт"), () => {
-    confirmingRemoval = row.id;
+  const removeLabel = (expectedPlacements?.length > 1 || (craft && !codex)) ? t("Убрать карточку") : t("Удалить аккаунт");
+  const remove = button(removeLabel, () => {
     const sheet = window.AgentLimitsPanels.active();
-    if (sheet && !sheet.querySelector('.remove-confirmation')) sheet.append(removalConfirmation(row, groupId, cardOnly));
+    if (sheet && !sheet.querySelector('.remove-confirmation')) sheet.append(removalConfirmation(row, groupId, expectedPlacements));
   });
   remove.className = 'delete-account';
-  remove.setAttribute('aria-label', t("Удалить аккаунт"));
-  remove.title = t("Удалить аккаунт");
+  remove.setAttribute('aria-label', removeLabel);
+  remove.title = removeLabel;
   remove.disabled = removing;
   wrap.append(remove);
   return wrap;
 }
-function removalConfirmation(row, groupId, cardOnly) {
+function removalConfirmation(row, groupId, expectedPlacements) {
+  const cardOnly = expectedPlacements?.length > 1;
   const controls = element('div');
   controls.className = 'remove-confirmation';
   controls.setAttribute('role', 'group');
-  controls.append(element('p', craft && !codex ? t("Убрать карточку из списка Craft? Авторизация сохранится.") : cardOnly ? t("Удалить только эту карточку? Авторизация и остальные карточки сохранятся.") : t("Удалить аккаунт {0} и его сохранённую авторизацию?", [displayName(row)])));
+  const question = craft && !codex ? t("Убрать карточку из списка Craft? Авторизация сохранится.")
+    : cardOnly ? t("Удалить только эту карточку? Авторизация и остальные карточки сохранятся.")
+    : t("Удалить аккаунт {0} и его сохранённую авторизацию?", [displayName(row)]);
+  controls.append(element('p', question));
   const confirm = button(t("Подтвердить удаление"), async () => {
     if (removing) return;
     const removalSheet = controls.closest('dialog');
     removing = true;
     controls.querySelectorAll('button').forEach(button => { button.disabled = true; });
     try {
+      const params = { accountId: row.id, confirmed: true };
       if (groupControls) {
-        const state = await rpc('group.get', {board:true});
-        const copies = window.AgentLimitsBoard.instances(state, [row.id]).filter(i => i.accountId === row.id);
-        if (!copies.some(i => i.groupId === groupId)) throw Error('Stale card');
-        if (cardOnly || copies.length > 1) {
-          await rpc('group.dropCard', {accountId:row.id, groupId, confirmed:true});
+        if (!expectedPlacements?.includes(window.AgentLimitsBoard.key(groupId, row.id))) throw Error('Stale card');
+        Object.assign(params, {groupId, expectedPlacements});
+        if (cardOnly) {
+          await rpc('group.dropCard', params);
           action.textContent = t("Карточка удалена. Авторизация сохранена.");
           return;
         }
       }
-      const result = await rpc('profile.remove', { accountId: row.id, confirmed: true });
+      const result = await rpc('profile.remove', params);
       if (!result?.ok) throw new Error('Unconfirmed');
       action.textContent = craft && !codex ? t("Карточка удалена. Авторизация сохранена.") : t("Аккаунт удалён.");
     } catch {
@@ -523,12 +528,11 @@ function removalConfirmation(row, groupId, cardOnly) {
       void recordError(source, displayName(row), 'remove');
     } finally {
       removing = false;
-      confirmingRemoval = null;
       if (removalSheet?.open) removalSheet.close();
       await sync('usage.get');
     }
   });
-  const cancel = button(t("Отмена"), () => { confirmingRemoval = null; controls.remove(); });
+  const cancel = button(t("Отмена"), () => { controls.remove(); });
   confirm.disabled = cancel.disabled = removing;
   controls.append(confirm, cancel);
   return controls;
@@ -788,6 +792,25 @@ function draw(snapshot) {
       const info=element('p','Сбросы доступны до '+dates);info.className='credits';accountMore.append(info);
     }
     if(!craft&&!codex&&row.id) {
+      const feedback=element('p','');
+      feedback.setAttribute('role','status');
+      const again=button('Перезайти',async()=>{
+        feedback.textContent='Открываем браузер с сохранёнными настройками…';
+        try {
+          const request=(method,params)=>host.service.request('hermes-usage','login.'+method,params);
+          let {state,tag}=await request('reauth',{accountId:row.id});
+          while(tag && ['starting','opened'].includes(state)){
+            if(state==='opened')feedback.textContent='Войдите в тот же аккаунт в браузере. На вход есть 5 минут.';
+            await new Promise(resolve=>setTimeout(resolve,750));
+            state=(await request('status',{tag})).state;
+          }
+          feedback.textContent=state==='complete'?'Вход обновлён. Настройки сохранены.':
+            state==='busy'?'Уже идёт вход.':state==='unreachable'?'Прокси недоступен. Проверьте подключение.':
+            'Вход не подтверждён. Проверьте аккаунт и настройки прокси.';
+        } catch { feedback.textContent='Сервис входа недоступен. Проверьте разрешения плагина.'; }
+      });
+      again.title='Войти заново в этот аккаунт с прежними настройками подключения';
+      accountMore.append(again,feedback);
       proxyPanel(accountMore,row);
 
     }
@@ -826,6 +849,7 @@ function draw(snapshot) {
     prefer.disabled = !canMove || !snapshot.orderKnown || snapshot.orderPending || changingPriority;
     prefer.title = t("Для новых сессий с порядком fill_first. Автобалансировка Hermes может изменить порядок.");
     prefer.addEventListener('click', () => void setPriority(row, prefer, null, group));
+    persistent?.card(row,group,accountMore,card);
     if(canMove)accountMore.querySelector('.delete-account').before(prefer);
     return card;
   };
@@ -838,14 +862,14 @@ function draw(snapshot) {
     empty.className='empty-state'; accounts.append(empty);
   }
   for (const disabled of accounts.querySelectorAll('button:disabled')) if (!disabled.title) disabled.title=t('Действие недоступно: проверьте состояние аккаунта и обновите данные.');
-  relayControls?.mount();
+  persistent?.update();relayControls?.mount();
   if (focused?.isConnected) { focused.focus({ preventScroll: true }); focused.setSelectionRange(...selection); }
   updated.textContent = Number.isFinite(snapshot.lastSuccess) ? dateFormat.format(snapshot.lastSuccess) : '—';
   if (Number.isFinite(snapshot.lastSuccess)) updated.dateTime = new Date(snapshot.lastSuccess).toISOString();
   else updated.removeAttribute('datetime');
   accounts.dataset.freshness = ['ok','accountsOnly','noAccounts','partial'].includes(snapshot.status) ? 'current' : 'unconfirmed';
 }
-document.addEventListener('agent-limits-panel-close', () => { confirmingRemoval = null; draw(last); });
+document.addEventListener('agent-limits-panel-close', () => { draw(last); });
 async function redeemReset(label,selection=null) {
   if (applyingReset) return;
   applyingReset = true;
@@ -1137,6 +1161,16 @@ function show(index) {
   });
 }
 tabs.forEach((tab, i) => tab.addEventListener('click', () => show(i)));
+const more=document.querySelector('#more-tools');
+more.onclick=()=>{
+  const visible=more.getAttribute('aria-expanded')!=='true';
+  more.setAttribute('aria-expanded',String(visible));
+  document.body.classList.toggle('legacy-controls',visible);
+  for(const tab of tabs.slice(1))tab.hidden=!visible;
+  if(!visible)show(0);
+};
 show(0);
 
 })();
+
+

@@ -93,6 +93,7 @@ export function createProxyService({dataDir,install,home,known}) {
       if(!known(params.accountId)||params.confirmed!==true)throw Error('Missing confirmation');
       return run('redeem',params);
     },
+    members(){return run('fleet.members',{});},
     async usage(){
       const rows=await run('usage',{});
       if(!Array.isArray(rows))throw Error('Managed usage unavailable');
@@ -107,3 +108,4 @@ export function createProxyService({dataDir,install,home,known}) {
     }
   };
 }
+

@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.12.1
+
+- Preserve sign-in and neighboring cards when removing one duplicate. Reject stale confirmations. Restore Hermes removal, Craft unlisting and error log clearing.
+- Use the default browser for direct sign-in and reauthentication. Keep proxy sign-in isolated in Chrome.
+- Restore background launch in sandboxed frames, checkpoint deadlines and both quota windows.
+- Validate and use the bundled MCP server before creating a CLI card. Retain Team, chat and drafts from 2.12.0. Add an unpacked distribution check.
+
 ## 2.7.1
 
 Thanks to project co-author [@jtgpt33-jpg](https://github.com/jtgpt33-jpg) for PRs #1 and #2. His contributions include launching terminals from Hermes groups and running background tasks.

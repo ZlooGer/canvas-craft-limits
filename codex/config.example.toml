@@ -1,0 +1,6 @@
+# Windows / Codex Desktop. Replace both placeholders with absolute local paths.
+# Merge this table once. The CLI launcher configures its own session.
+[mcp_servers.AgentLimits]
+command = '<absolute-path-to-Codex-runtime-python.exe>'
+args = ["-I", "-B", '<absolute-path-to-agent_limits_mcp.py>']
+tool_timeout_sec = 7500

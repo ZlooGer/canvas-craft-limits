@@ -20,6 +20,14 @@ function validate(state) {
         (group.orientation !== undefined && !['horizontal', 'vertical'].includes(group.orientation)) ||
         (group.allowNewTasks !== undefined && typeof group.allowNewTasks !== 'boolean') ||
         !(group.active === null || group.accountIds.includes(group.active))) throw invalid();
+    if(group.workers!==undefined){
+      if(!group.workers||Array.isArray(group.workers)||typeof group.workers!=='object')throw invalid();
+      for(const [id,entry] of Object.entries(group.workers)){
+        if(!group.accountIds.includes(id)||!['codex','hermes'].includes(entry?.mode)||
+          typeof entry.role!=='string'||entry.role.length>160||/[\x00-\x1f]/.test(entry.role)||
+          typeof entry.enabled!=='boolean')throw invalid();
+      }
+    }
     ids.add(group.id); names.add(group.name);
   }
   if (!(state.selected === null || ids.has(state.selected))) throw invalid();
@@ -81,6 +89,7 @@ export function createGroups(file, inventory) {
       }
     }
   }
+  // The caller cannot supply a callback through the public group RPC.
   const removeProfile = Symbol('removeProfile');
   function dispatch(method, params = {}) {
     const run = queue.then(async () => {
@@ -100,31 +109,35 @@ export function createGroups(file, inventory) {
         const cells = board.cells(state, await inventory());
         if (JSON.stringify(state.board?.cells) === JSON.stringify(cells)) return state;
         state.board = { ...state.board, cells };
-      } else if (method === removeProfile) {
-        // Serialize the last-card check and sign-out with board edits.
-        const {accountId, remove} = params;
+      } else if (method === removeProfile || method === 'group.dropCard') {
+        // Re-read the placements under the board lock, including the independent card.
+        const {accountId, groupId, expectedPlacements} = params;
+        if (typeof accountId !== 'string' || !accountId) throw invalid();
         const copies = board.instances(state, [accountId]).filter(i => i.accountId === accountId);
-        if (copies.length !== 1) throw invalid();
-        await remove();
-        const group = state.groups.find(g => g.id === copies[0].groupId);
+        const keys = copies.map(i => i.key);
+        if (expectedPlacements !== undefined && JSON.stringify(expectedPlacements) !== JSON.stringify(keys)) throw invalid();
+        const card = copies.find(i => i.groupId === groupId);
+        if (method === removeProfile) {
+          if (copies.length !== 1 || (groupId !== undefined && !card)) throw invalid();
+          await params.remove();
+        } else if (params.confirmed !== true || !card || copies.length < 2 || !(await inventory()).includes(accountId)) {
+          throw invalid();
+        }
+        const target = card ?? copies[0];
+        const group = state.groups.find(g => g.id === target.groupId);
         if (group) {
           group.accountIds = group.accountIds.filter(id => id !== accountId);
           if (group.active === accountId) group.active = null;
         }
-        if (state.board) delete state.board.cells[copies[0].key];
+        if (state.board) {
+          delete state.board.cells[target.key];
+          if (method === removeProfile) {
+            for (const key of Object.keys(state.board.cells)) {
+              if (key.endsWith('/' + accountId)) delete state.board.cells[key];
+            }
+          }
+        }
         if (JSON.stringify(state) === before) return state;
-      } else if (method === 'group.dropCard') {
-        const {accountId, groupId} = params;
-        const available = await inventory();
-        const copies = board.instances(state, available).filter(i => i.accountId === accountId);
-        if (params.confirmed !== true || !copies.some(i => i.groupId === groupId) ||
-            (available.includes(accountId) && copies.length < 2)) throw invalid();
-        const group = state.groups.find(g => g.id === groupId);
-        if (group) {
-          group.accountIds = group.accountIds.filter(id => id !== accountId);
-          if (group.active === accountId) group.active = null;
-        }
-        if (state.board) delete state.board.cells[board.key(groupId, accountId)];
       } else if (method === 'group.place') {
         const { accountId, sourceGroupId, targetAccountId, targetGroupId, cell, columns, expectedState, expectedCells } = params;
         const available = await inventory();
@@ -193,7 +206,11 @@ export function createGroups(file, inventory) {
       } else {
         const group = state.groups.find(g => g.id === params?.groupId);
         if (!group) throw invalid();
-        if (method === 'group.update') {
+        if(method==='group.assign'){
+          const {accountId,mode,role,enabled}=params;
+          if(!group.accountIds.includes(accountId)||!['codex','hermes'].includes(mode))throw invalid();
+          group.workers={...group.workers,[accountId]:{mode,role,enabled}};
+        }else if (method === 'group.update') {
           for(const key of ['codexModel','claudeModel']){
             if(params[key]===undefined)continue;
             if(params[key]==='')delete group[key];
@@ -218,6 +235,9 @@ export function createGroups(file, inventory) {
           if (state.selected === group.id) state.selected = null;
         } else throw invalid();
       }
+      for(const g of state.groups)if(g.workers){
+        for(const id of Object.keys(g.workers))if(!g.accountIds.includes(id))delete g.workers[id];
+      }
       if (membershipEdit) {
         state.board = { cells: board.reconcile(JSON.parse(before), state, placementInventory) };
       }
@@ -238,5 +258,7 @@ export function createGroups(file, inventory) {
     queue = run.catch(() => {});
     return run;
   }
-  return { get, dispatch, removeProfile: (accountId, remove) => dispatch(removeProfile, {accountId, remove}) };
+  return { get, dispatch, removeProfile: (accountId, remove, {groupId, expectedPlacements} = {}) =>
+    dispatch(removeProfile, {accountId, remove, groupId, expectedPlacements}) };
 }
+

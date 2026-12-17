@@ -61,7 +61,7 @@ window.AgentLimitsGroups = function ({ panel, commands, rpc, t, codex=false, acc
     box.classList.toggle('team-mode',teamMode);
     if(!teamMode){
       const title=node('h3',group.name);
-      if(launch)title.append(node('small','Hermes · gpt-6.1-sol'));
+      if(launch)title.append(node('small','Codex · Hermes'));
       body.append(title);
     }
     if (launch) {
@@ -152,7 +152,7 @@ window.AgentLimitsGroups = function ({ panel, commands, rpc, t, codex=false, acc
       const advanced = node('details'); advanced.className='group-orchestration';
       advanced.append(node('summary','Дополнительно · ручное назначение'));
       const permissions=node('div');permissions.className='group-permissions';
-      const permission = node('input'); permission.type = 'checkbox'; permission.checked = group.allowNewTasks === true;
+      const permission = node('input'); permission.type = 'checkbox'; permission.checked = group.allowNewTasks !== false;
       permission.setAttribute('aria-label', 'Разрешить НОВЫЕ задачи оркестратора');
       permission.onchange = () => void mutate('group.update', { groupId: group.id, allowNewTasks: permission.checked });
       const label = node('label'); label.append(permission, document.createTextNode('Принимать задачи от оркестратора'));
@@ -583,5 +583,7 @@ window.AgentLimitsGroups = function ({ panel, commands, rpc, t, codex=false, acc
     return cards.sort((a,b) => Number(a.style.order) - Number(b.style.order));
   }
   function interacting() { return Boolean(drag) || (!busy && Boolean(window.AgentLimitsPanels.active())); }
-  return { refresh, render, interacting, copies: id => state ? board.instances(state, [id]).filter(i => i.accountId === id).length : 0, all: () => state?.groups ?? [], selected: () => state?.groups.find(g => g.id === state.selected) ?? null };
+  const placements = id => state ? board.instances(state, [id]).filter(i => i.accountId === id).map(i => i.key) : [];
+  return { refresh, render, interacting, placements, all: () => state?.groups ?? [], selected: () => state?.groups.find(g => g.id === state.selected) ?? null };
 };
+

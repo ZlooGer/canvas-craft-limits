@@ -699,3 +699,42 @@ body #error-journal {margin-top:8px;}
 body .account-identity .shared-match {display:inline-block;flex:none;color:var(--short)}
 body .account[data-cell] .account-identity:has(.shared-match) {display:flex}
 .account-groups .group-models legend {font-size:.88rem;font-weight:600}
+/* One board. The prior launchers remain available in More. */
+body:not(.legacy-controls) :is(.group-launch-actions,.group-orchestration),
+.persistent > .pc-sheet:not([open]),.pc-sheet[open] > summary,body .toolbar [hidden]{display:none!important}
+.persistent {margin:.75rem 0}
+.pc-bar {display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}
+.persistent>.pc-bar {padding:10px 12px;border:1px solid #465258;background:#23292c;border-radius:8px}
+.pc-bar strong {font-size:14px;margin-right:4px}
+.pc-bar select {min-width:110px;flex:1 1 124px;max-width:100%;text-overflow:ellipsis}
+body .pc-bar :is(select,button),body .pc-settings :is(input:not([type=checkbox]),select),
+body .pc-sheet :is(input:not([type=checkbox]),textarea,select){box-sizing:border-box;font:inherit;font-size:13px;border:1px solid #485356;color:var(--text);background:#191d20;padding:7px 9px}
+body .pc-bar .pc-accent,body .pc-sheet .pc-accent{color:#11251f;background:#90daba;font-weight:650;border:1px solid #90daba}
+body button.pc-accent:hover{background:#a6e9ce}
+body .pc-mode {flex:1 1 auto;min-width:36px;font-size:11px;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--short);padding:2px 4px;line-height:1.25}
+body .pc-settings {display:grid;gap:9px;padding:12px;border:1px solid var(--border);min-width:0;margin:6px 0}
+body .pc-settings p:empty,.pc-sheet p:empty,.pc-log:empty,.pc-jobs:empty{display:none}
+body dialog.plugin-sheet:has(.pc-sheet){width:min(720px,94vw);max-width:95vw;max-height:94vh;box-sizing:border-box}
+body .pc-sheet[open]{display:flex;flex-direction:column;gap:10px;overflow:auto;max-height:calc(90vh - 68px);font-size:14px}
+.pc-setup:not([hidden]){display:grid;gap:9px}
+.pc-setup details>label{display:block;padding:4px}
+.pc-sheet p {font-size:12px;color:var(--muted);margin:3px 0;overflow-wrap:anywhere}
+.pc-sheet .pc-issue {color:#ffd49c}
+.pc-sheet summary{cursor:pointer;color:var(--short);font-size:13px}
+.pc-log,.pc-jobs{overflow:auto;max-height:45vh;min-height:60px;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;line-height:1.5}
+.pc-log article{padding:10px;background:#191e21;border-radius:6px;margin:6px 0}
+.pc-log article strong{display:block;font-size:12px;color:var(--short);margin-bottom:4px}
+.pc-log .pc-user{background:#2c363d}
+.pc-jobs{max-height:18vh;font-size:12px}
+.pc-compose {display:flex;flex-wrap:wrap;gap:8px;align-items:end}
+.pc-compose .pc-guide{flex-basis:100%}
+.pc-sheet .pc-status{color:var(--short)}
+.pc-label{font-size:12px;font-weight:600}
+.pc-setup{grid-template-columns:minmax(0,1fr)}
+.pc-setup>.pc-accent{justify-self:end}
+.pc-setup .pc-bar{margin-top:8px}
+.pc-sheet .pc-accent:disabled{opacity:.55;cursor:default}
+.pc-sheet .pc-setup,.pc-sheet .pc-compose{flex-shrink:0}
+.pc-sheet .pc-issue{margin:0}
+.pc-sheet textarea {flex:1 1 240px;min-height:70px;resize:vertical}
+.pc-sheet [hidden]{display:none!important}

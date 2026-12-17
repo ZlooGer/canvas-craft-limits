@@ -52,11 +52,31 @@ class RulesPolicy:
             self.rendered[session_id] = digest
         return section
 
+    def restored(self, session_id, section):
+        # A fresh gateway can reuse a previously frozen prompt without calling
+        # render(). Validate its actual text and digest, not a local success flag.
+        import sqlite3
+        from contextlib import closing
+        home = self.path.parent.parent
+        database = home / 'state.db'
+        if not (home / '.persistent-worker').is_file() or database.is_symlink():
+            return False
+        try:
+            with closing(sqlite3.connect(database.as_uri() + '?mode=ro', uri=True, timeout=1)) as db:
+                row = db.execute('SELECT p.hash,p.prompt FROM sessions s JOIN system_prompts p '
+                                 'ON p.hash=s.system_prompt_hash WHERE s.id=?', (str(session_id),)).fetchone()
+            return bool(row and sha256(row[1].encode()).hexdigest() == row[0]
+                        and all(part in row[1] for part in self.parts(section) if part))
+        except (sqlite3.Error, OSError, TypeError, ValueError):
+            return False
+
     def guard(self, session_id='', **kwargs):
         try:
-            _, digest = self.read()
+            section, digest = self.read()
         except (OSError, UnicodeError, ValueError) as exc:
             return {'action': 'block', 'message': f'Не удалось загрузить общие правила из {self.path} ({type(exc).__name__}). Проверьте файл; затем начните новую сессию Hermes.'}
+        if session_id and str(session_id) not in self.rendered and self.restored(session_id, section):
+            self.rendered[str(session_id)] = digest
         if not session_id or self.rendered.get(str(session_id)) != digest:
             return {'action': 'block', 'message': 'Общие правила не загружены в этой сессии либо изменены. Начните новую сессию Hermes (/new).'}
         return None
@@ -71,3 +91,4 @@ def register(ctx):
             position='after_memory', max_chars=4000,
         )
     ctx.register_hook('pre_llm_call', policy.guard)
+

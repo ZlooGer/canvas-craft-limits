@@ -279,6 +279,25 @@ def usage(book,authority,project):
 def dispatch(book,request):
     op=request['method']
     params=request['params']
+    if op=='fleet.members':
+        sys.path.insert(0,str(Path(__file__).resolve().parent))
+        from authority import Authority
+        path=Path(sys.argv[2])
+        result=[]
+        for row in Authority._rows(path):
+            if row.get('auth_type')!='oauth':continue
+            identity=row['id']
+            if not re.fullmatch(r'[a-fA-F0-9]{6,64}',identity):raise RouteError('identity')
+            item=dict(id=identity,revision=book.lookup(identity)[0],email=profile_email(row.get('access_token')))
+            try:
+                auth=Authority.capture(path,[identity])
+                item['principal']=auth.snapshot()['principals'][0][1]
+                auth.credential(identity)
+                item['available']=True
+            except ValueError:
+                item['available']=False
+            result.append(item)
+        return result
     if op=='codex.email':
         sys.path.insert(0,str(Path(__file__).resolve().parent))
         from authority import Authority
@@ -323,3 +342,4 @@ if __name__=='__main__':
     except Exception:
         result={'error':'store'}
     sys.stdout.buffer.write(json.dumps(result,ensure_ascii=True,allow_nan=False).encode())
+

@@ -2,9 +2,9 @@
   "apiVersion": 2,
   "id": "local.agent-limits",
   "name": "Лимиты Агентов",
-  "version": "2.7.1",
+  "version": "2.12.1",
   "minHostVersion": "2.0.0",
-  "description": "Независимые аккаунты и лимиты Hermes, CraftAnything и терминалов Codex. Журнал ошибок.",
+  "description": "Команды Codex и Hermes, общие аккаунты, лимиты и чат с оркестратором.",
   "platforms": [
     "canvastty"
   ],
@@ -53,7 +53,7 @@
     {
       "id": "hermes-login",
       "kind": "canvas-app",
-      "title": "Вход в Hermes",
+      "title": "Вход в OpenAI",
       "entry": "widget/login.html",
       "defaultSize": { "width": 740, "height": 720 },
       "minSize": { "width": 380, "height": 440 }
@@ -85,6 +85,12 @@
       "description": "Независимый пул аккаунтов для новых локальных терминалов Codex.",
       "entry": "service/codex.mjs",
       "environments": [{
+        "kind": "codex-orchestrator",
+        "label": "Codex · Оркестратор команды",
+        "appliesTo": ["codex"],
+        "keeps": {"launch": true},
+        "fields": [{"key":"ticketId","kind":"text","label":"Запуск из вкладки Команда","maxLength":36}]
+      }, {
         "kind": "codex-relay",
         "label": "Codex · эстафета под управлением сторожа",
         "appliesTo": ["codex"],

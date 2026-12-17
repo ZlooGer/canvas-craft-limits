@@ -166,7 +166,7 @@ class UsageError extends Error {
   constructor(status) { super(status); this.status = status; }
 }
 
-function createHermesReader() {
+export function createHermesReader(home = hermesHome()) {
   const active = new Set();
   let usageSupported;
   const install = join(localAppData(), 'hermes');
@@ -176,7 +176,7 @@ function createHermesReader() {
     return new Promise((resolve, reject) => {
       if (process.platform !== 'win32') return reject(new UsageError('missing'));
       // The host already filters its environment. Strip Electron's mode flag from the CLI child.
-      const env = { ...process.env, HERMES_HOME: hermesHome(), PYTHONIOENCODING: 'utf-8', NO_COLOR: '1' };
+      const env = { ...process.env, HERMES_HOME: home, PYTHONIOENCODING: 'utf-8', NO_COLOR: '1' };
       delete env.ELECTRON_RUN_AS_NODE;
       const program = poolUsage ? join(runtime, 'venv', 'Scripts', 'python.exe') : executable;
       const child = spawn(program, args, {
@@ -553,13 +553,15 @@ function serve() {
       const result=attempt&&attempt.tag===params?.tag?attempt:{state:'expired'};
       return send({id,result});
     }
-    if(method==='login.start'&&proxyService){
+    if((method==='login.start'||method==='login.reauth')&&proxyService){
       if(signingIn())return send({id,result:{state:'busy'}});
-      if(!params || !(params.direct===true&&params.route===null || params.direct===false&&params.route&&typeof params.route==='object'))
+      const reauth=method==='login.reauth';
+      if(reauth ? !orderKnown || !order.get(params?.accountId)?.oauth || Object.keys(params).length!==1
+                : !params || !(params.direct===true&&params.route===null || params.direct===false&&params.route&&typeof params.route==='object'))
         return send({id,result:{state:'invalid'}});
       const tag='Hermes-'+randomUUID();
       attempt={tag,state:'starting'};
-      void proxyService.login({tag,route:params.route,direct:params.direct},state=>{attempt.state=state;})
+      void proxyService.login(reauth?{tag,accountId:params.accountId}:{tag,route:params.route,direct:params.direct},state=>{attempt.state=state;})
         .then(state=>{
           attempt.state=state;
           if(state==='complete'&&!closed){feed.refresh(true);void updateOrder();}
@@ -700,14 +702,14 @@ function serve() {
       }
       priorityRunning = true;
       void (async () => {
-        const before = await cli.order(3_000);
-        if (!before.has(accountId)) throw new Error('Unknown account');
         await groups.removeProfile(accountId, async () => {
+          const before = await cli.order(3_000);
+          if (!before.has(accountId)) throw new Error('Unknown account');
           await cli.remove(accountId);
           order = await cli.order(3_000);
           orderKnown = true;
           if (order.has(accountId) || [...before.keys()].some(key => key !== accountId && !order.has(key))) throw new Error('Removal not confirmed');
-        });
+        }, params);
         emails.delete(accountId);
         feed.refresh(true);
         return { ok: true };

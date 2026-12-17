@@ -40,10 +40,14 @@ def install_workflow(home, config):
     bundle = HERE / 'group-policy'
     plugins = home / 'plugins'
     names = ['shared-agent-rules', 'goal-check']
+    if home.parent.name != 'profiles':names.append('skill-relay')
     for name in names:
         target = plugins / name
         target.mkdir()
-        for filename in ('__init__.py', 'plugin.yaml'):
+        files = ('__init__.py', 'plugin.yaml')
+        if name == 'skill-relay':
+            files += ('catalog.json', 'GUIDE.md')
+        for filename in files:
             shutil.copyfile(bundle / name / filename, target / filename)
     shutil.copyfile(bundle / 'AGENTS.md', plugins / 'AGENTS.md')
     config['plugins'] = {'enabled': names}
@@ -101,6 +105,10 @@ def prepare(root, group, authority, model=MODEL, *, proxy_store=None):
               'auxiliary':{name:{'provider':chosen.provider_id,'model':model,'fallback_chain':[]}
                            for name in ('compression','vision','title_generation','approval','review','mcp')}}
     install_workflow(home, config)
+    if root.name=='runs' and root.parent.name=='hermes-launches':
+        import hashlib
+        scope=hashlib.sha256(json.dumps([chosen.group_id,members],separators=(',',':')).encode()).hexdigest()
+        (home/'skill-relay-scope').write_text(scope,encoding='ascii')
     # JSON is a YAML subset; this new private config never merges the user's original config.
     (home/'config.yaml').write_text(json.dumps(config,ensure_ascii=False,indent=2),encoding='utf-8')
     (home/'.env').write_text('',encoding='utf-8')

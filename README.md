@@ -1,5 +1,9 @@
 # Agent Limits for CanvasTTY
 
+**2.12.1 · Review candidate.** Team brings Hermes and Codex together. More exposes the other tabs. This version retains chat, persistent jobs and drafts, and restores fixes for sign-in, card removal, the error log, background launches and checkpoint handling.
+
+The CLI card uses the [bundled MCP server](codex/agent_limits_mcp.py). Point Desktop to the same script using the [setup guide](codex/README.md). Embedded chat uses the scheduler directly. Group launches require a locally qualified `host-bridge-contract.json`.
+
 **English** · [Русский](README.ru.md) · [Release 2.7.1](https://github.com/ZlooGer/canvas-craft-limits/releases/tag/v2.7.1) · [Install](#install)
 
 **Manage Hermes and Codex accounts, organize groups by task and launch terminals from the CanvasTTY canvas.** Compare five-hour and weekly capacity and reset times before you start work.
@@ -36,7 +40,9 @@ Choose models manually or delegate model selection to a lead stage. The orchestr
 
 ## Install
 
-Requirements: Windows, original CanvasTTY with Plugin API 2 (manifest minimum: 1.8.5; tested on 2.0.0), and installed Hermes for Hermes account data. Direct Codex mode also needs Codex CLI and CraftAnything. The plugin does not install these applications.
+Check the version offered by the repository. The default branch may still contain the previous release until the PR is merged.
+
+Requirements: Windows, original CanvasTTY with Plugin API 2 (minimum host version 2.0.0), and installed Hermes for Hermes account data. Direct Codex mode also needs Codex CLI and CraftAnything. The plugin does not install these applications.
 
 1. Open CanvasTTY → **Settings → Plugins**.
 2. Paste the repository URL:
@@ -86,7 +92,7 @@ Other commands: `add`, `login ID`, `select ID`, `rename ID NAME`, `reset ID`, `p
 
 ## Verification and limits
 
-The window, Hermes and Codex tabs and clear button were checked in an isolated CanvasTTY instance. Live proxy OAuth and quota recovery remain unverified. [Compatibility](COMPATIBILITY.md).
+Run `node tests/verify-release.mjs` from the extracted plugin root on Windows with Hermes, the Codex runtimes, Playwright and Edge. The widget uses a simulated CanvasTTY API. MCP runs over stdio. Live accounts, external proxy OAuth and real quota recovery require separate verification. [Compatibility history](COMPATIBILITY.md).
 
 ## Privacy
 

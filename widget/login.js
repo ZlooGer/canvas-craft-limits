@@ -4,7 +4,7 @@
  const markup=`<header hidden><span>Вход через браузер</span><button id="outside" hidden>Отдельное окно</button></header>
 <main>
 <form autocomplete="off">
-<h1>Добавить аккаунт Hermes</h1>
+<h1>Добавить аккаунт OpenAI</h1>
 <p>Без прокси откроется браузер по умолчанию. Для входа через прокси нужен Chrome. Введите данные аккаунта только на странице OpenAI.</p>
 <fieldset>
 <label>Подключение<select id="mode"><option value="proxy">Добавить прокси</option><option value="direct">Без прокси</option></select></label>
@@ -19,9 +19,9 @@
 <label>Пароль прокси<input type="password" id="secret" autocomplete="new-password" maxlength="255"></label>
 </div>
 <p id="note">Если прокси разрешает доступ по IP, оставьте логин и пароль пустыми.</p>
-<p>Hermes сохранит прокси для нового аккаунта. При ошибке вход остановится.</p>
+<p>Прокси будет работать с Codex и Hermes. При ошибке вход остановится.</p>
 </section>
-<div class="actions"><button type="button" id="test">Проверить прокси</button><button type="submit">Войти через браузер</button></div>
+<div class="actions"><button type="button" id="test">Проверить прокси</button><button type="submit">Войти через Chrome</button></div>
 </fieldset>
 </form>
 <output aria-live="polite"></output>
@@ -64,15 +64,15 @@
    try{await detach();output('Завершите вход в отдельном окне браузера.');}
    catch{$('header span').textContent='Не удалось отделить окно';}
  };
- async function track({state,tag}){
-   let started=0,search=!inline && mode.value!=='direct';
+ async function track({state,tag},direct){
+   let started=0,search=!inline&&!direct;
    if(!tag)return state;
    $('header').hidden=false;form.hidden=true;
    if(!search)output('Завершите вход в отдельном окне браузера. На вход есть 5 минут.');
    while(['starting','opened'].includes(state)&&root.isConnected){
      if(state==='opened'&&search){
        started||=Date.now();
-       output('Завершите вход в окне браузера. На вход есть 5 минут.');
+       output('Завершите вход в окне Chrome. На вход есть 5 минут.');
        try{
          const wins=await host.desktopWindows.list();
          const matches=wins.filter(w=>/^chrome(?:\.exe)?$/i.test(w.process)&&
@@ -107,7 +107,7 @@
      }
      const result=await rpc('start',{route,direct});
      $('#user').value=$('#secret').value='';
-     const state=await track(result);
+     const state=await track(result,direct);
      if(state==='complete'){
        form.reset();update();
        output('Аккаунт добавлен'+(direct?'.':', прокси закреплён.')+' Аккаунт появится и во вкладке Codex. Карточку можно закрыть.');
@@ -141,9 +141,9 @@
    wrapper.id='hermes-login-host';
    const shadow=wrapper.attachShadow({mode:'open'});
    const css=document.createElement('link');
-   css.rel='stylesheet';css.href='./login.css?v=2.7.0';
+   css.rel='stylesheet';css.href='./login.css?v=2.12.1';
    const dialog=document.createElement('dialog');
-   dialog.setAttribute('aria-label','Вход в Hermes');
+   dialog.setAttribute('aria-label','Вход в OpenAI');
    const close=document.createElement('button');
    close.className='close';close.type='button';close.textContent='×';close.setAttribute('aria-label','Закрыть');
    close.onclick=()=>dialog.close();
@@ -157,3 +157,5 @@
  }
  window.AgentLimitsLogin={open};
 })();
+
+

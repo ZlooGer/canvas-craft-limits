@@ -1,0 +1,8 @@
+name: skill-relay
+label: Skill Relay
+kind: standalone
+version: 0.1.1
+author: Local
+description: Local coordination with scoped text-only work packets and per-turn usage.
+provides_tools: [relay_piece]
+provides_hooks: [pre_llm_call, post_llm_call]
