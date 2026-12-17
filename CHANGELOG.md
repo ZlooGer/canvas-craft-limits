@@ -1,5 +1,7 @@
 # Changelog
 
+**2.12.0 — review snapshot, not a release.** Team brings Hermes and Codex together. More exposes the other tabs. This snapshot adds orchestrator chat and persistent jobs. Personal rules and the machine contract are excluded. Group launches require a locally qualified `host-bridge-contract.json`. The release instructions below describe 2.7.1.
+
 ## 2.7.1
 
 Thanks to project co-author [@jtgpt33-jpg](https://github.com/jtgpt33-jpg) for PRs #1 and #2. His contributions include launching terminals from Hermes groups and running background tasks.

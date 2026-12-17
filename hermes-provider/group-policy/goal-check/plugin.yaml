@@ -1,8 +1,8 @@
 name: goal-check
 label: Goal Check
 kind: standalone
-version: 0.1.0
+version: 0.3.2
 author: Local
 description: Bounded reminders for CLI task progress.
 provides_tools: []
-provides_hooks: [pre_llm_call, post_tool_call, pre_verify]
+provides_hooks: [pre_llm_call, post_tool_call, pre_verify, post_compaction]

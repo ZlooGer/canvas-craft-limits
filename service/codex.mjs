@@ -6,6 +6,8 @@ import { createHermesLaunch } from './hermes-launch.mjs';
 import { createStockRelay } from './stock-relay.mjs';
 import { createProcessControl } from './process-control.mjs';
 import { launchTerminal } from './terminal.mjs';
+import {fleet} from './fleet.mjs';
+import {orchestrator} from './orchestrator.mjs';
 import {background} from './background.mjs';
 import {command,claudePath} from './background-cli.mjs';
 import { spawn } from 'node:child_process';
@@ -27,7 +29,7 @@ const identityHash = email => createHash('sha256').update(email.toLowerCase()).d
 const validEmail = email => typeof email === 'string' && email.length <= 254 && /^[^@\s]+@[^@\s]+$/.test(email);
 
 // Only extract the local identity hint. Codex remains the owner of the actual login.
-async function localEmail(folder) {
+export async function localEmail(folder) {
   const file = join(folder, 'auth.json');
   const info = await lstat(file).catch(err => { if (err.code !== 'ENOENT') throw err; });
   if (!info) return null;
@@ -423,20 +425,17 @@ export function createCodexPool({ root, defaultHome, probe = nativeProbe, logout
         }
         case 'profile.remove': {
           if (params.confirmed !== true) throw failure();
-          await groups.removeProfile(p.id, async () => {
-            metrics.delete(p.id);
-            const folder = await safeHome(p.id);
-            const route = routes?.active() ? await routes.route(await identity(p.id, folder)) : null;
-            await logout(p.id, folder, route);
-            const signedOut = await probe(p.id, folder, {route});
-            bindings.delete(p.id);
-            if (signedOut.status !== 'SIGNED_OUT') throw failure();
-            next.profiles = next.profiles.filter(item => item.id !== p.id);
-            if (p.id === 'default') next.defaultRemoved = true;
-            if (next.active === p.id) next.active = next.profiles.find(item => ready(metrics.get(item.id)))?.id ?? null;
-            await save(next);
-          });
-          return { ok: true };
+          metrics.delete(p.id);
+          const folder = await safeHome(p.id);
+          const route = routes?.active() ? await routes.route(await identity(p.id, folder)) : null;
+          await logout(p.id, folder, route);
+          const signedOut = await probe(p.id, folder, {route});
+          bindings.delete(p.id);
+          if (signedOut.status !== 'SIGNED_OUT') throw failure();
+          next.profiles = next.profiles.filter(item => item.id !== p.id);
+          if (p.id === 'default') next.defaultRemoved = true;
+          if (next.active === p.id) next.active = next.profiles.find(item => ready(metrics.get(item.id)))?.id ?? null;
+          break;
         }
         default: throw failure();
       }
@@ -473,9 +472,9 @@ function ownEnv(home) {
   for (const key of Object.keys(env)) if (/^(ELECTRON_RUN_AS_NODE|OPENAI_API_KEY|CODEX_API_KEY|CODEX_HOME|CODEX_AUTH_TOKEN)$/i.test(key)) delete env[key];
   return { ...env, CODEX_HOME: home };
 }
-async function codexExecutable() {
+export async function codexExecutable() {
   const candidates = [];
-  const bin = process.env.LOCALAPPDATA && join(process.env.LOCALAPPDATA, 'OpenAI', 'Codex', 'bin');
+  const bin = join(process.env.LOCALAPPDATA||join(homedir(),'AppData','Local'), 'OpenAI', 'Codex', 'bin');
   if (bin) {
     for (const entry of await readdir(bin, { withFileTypes: true }).catch(() => [])) {
       if (entry.isDirectory()) candidates.push(join(bin, entry.name, 'codex.exe'));
@@ -590,7 +589,7 @@ async function nativeLogout(id, home, route) {
 }
 
 function serve() {
-  let backgroundTasks;
+  let backgroundTasks, persistent, cli;
   const input = createInterface({ input: process.stdin });
   let pool = null, relay = null, interval = null, relayTimer = null, closed = false, startingRelay = false, relayError = null, hermesLaunch = null;
   const control = createProcessControl(process.env.AGENT_LIMITS_JOB_EXECUTABLE ? { executable: process.env.AGENT_LIMITS_JOB_EXECUTABLE } : {});
@@ -605,7 +604,7 @@ function serve() {
   const close = () => {
     if (closed) return;
     closed = true; clearInterval(interval); clearInterval(relayTimer);
-    backgroundTasks?.shutdown();
+    backgroundTasks?.shutdown(); void persistent?.shutdown().catch(()=>{});
     for (const pending of requests.values()) { clearTimeout(pending.timer); pending.reject(failure()); }
     requests.clear(); void control.close().catch(() => {}); input.close(); process.stdin.pause();
   };
@@ -617,10 +616,13 @@ function serve() {
     if (request.method === undefined && typeof request.id === 'string') {
       const pending = requests.get(request.id); if (!pending) return;
       requests.delete(request.id); clearTimeout(pending.timer);
-      request.error ? pending.reject(failure()) : pending.resolve(request.result);
+      if(request.error){
+        const detail=String(request.error.message||'').replace(/[\x00-\x1f]/g,' ').replace(/(?:Bearer\s+|sk-)[\w.-]+/ig,'…').slice(0,320);
+        pending.reject(Object.assign(failure(),{hostProblem:detail}));
+      }else pending.resolve(request.result);
       return;
     }
-    if (line.length > (request.method==='background.start'?32768:16384)) return;
+    if (line.length > (['background.start','fleet.new','fleet.send'].includes(request.method)?131072:16384)) return;
     if (request.method === 'canvastty.initialize' && request.id === undefined) {
       if (pool || closed || request.params?.apiVersion !== 2 || request.params.serviceId !== 'codex-usage' ||
           typeof request.params.dataDir !== 'string' || !isAbsolute(request.params.dataDir)) return;
@@ -641,6 +643,10 @@ function serve() {
           }, groups: () => pool.dispatch('group.get'),
         });
         backgroundTasks=background({data,pool,relay});
+        cli=orchestrator({data,host,routes,authority:join(process.env.HERMES_HOME||install,'auth.json'),executable:codexExecutable});
+        persistent=fleet({data,install,routes,launcher:cli,home:process.env.HERMES_HOME||install,executable:codexExecutable,
+          desktopEmail:()=>localEmail(join(homedir(),'.codex')),
+          blocked:async cwd=>backgroundTasks.busy()||startingRelay||(await relay.get()).some(t=>t.cwd.toLowerCase()===cwd.toLowerCase()&&!['completed','disabled'].includes(t.phase))});
       } catch { return; }
       void pool.refresh().catch(() => {});
       interval = setInterval(() => { void pool.refresh().catch(() => {}); }, FRESH);
@@ -657,8 +663,24 @@ function serve() {
     if (!Number.isSafeInteger(request.id)) return;
     try {
       if (!pool || closed) throw failure();
+      if(request.method.startsWith('canvastty.environment.')&&request.params?.kind==='codex-orchestrator'){
+        send({id:request.id,result:await cli.handle(request.method,request.params)});return;
+      }
+      if(request.method==='canvastty.launch.prepare'&&request.params?.environment?.kind==='codex-orchestrator'){
+        const p=request.params;
+        const allowed=p.provider==='codex'&&p.environment.pluginId==='local.agent-limits'&&!p.parentSessionId;
+        send({id:request.id,result:allowed?null:refusal()});return;
+      }
+      if(typeof request.method==='string'&&request.method.startsWith('fleet.')){
+        try{send({id:request.id,result:await persistent.dispatch(request.method,request.params)})}
+        catch(e){
+          const problem=e.public||'Проверьте папку, группу и доступ к сервису.';
+          send({id:request.id,result:{problem}});
+        }
+        return;
+      }
       if(typeof request.method==='string'&&request.method.startsWith('background.')){
-        if(startingRelay&&['background.start','background.resume'].includes(request.method))throw failure();
+        if((startingRelay||persistent?.busy())&&['background.start','background.resume'].includes(request.method))throw failure();
         send({id:request.id,result:await backgroundTasks.dispatch(request.method,request.params)});
         return;
       }
@@ -676,7 +698,7 @@ function serve() {
       }
       if (request.method === 'terminal.launch') { send({ id: request.id, result: await launchTerminal(pool, host, request.params) }); return; }
       if (request.method === 'relay.start') {
-        if (startingRelay||backgroundTasks?.busy()) throw failure();
+        if (startingRelay||backgroundTasks?.busy()||persistent?.busy()) throw failure();
         startingRelay = true; relayError = null;
         void relay.start(request.params).catch(() => { relayError = 'START_NOT_CONFIRMED'; }).finally(() => { startingRelay = false; });
         send({ id: request.id, result: { accepted: true } }); return;
@@ -691,3 +713,5 @@ function serve() {
 }
 
 if (process.argv[1] && pathToFileURL(realpathSync(process.argv[1])).href === import.meta.url) serve();
+
+

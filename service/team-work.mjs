@@ -2,6 +2,7 @@ import {createHash,randomUUID} from 'node:crypto';
 import {lstat,readFile,writeFile,mkdir,rename,realpath,readdir,unlink} from 'node:fs/promises';
 import {join,resolve,dirname,parse,isAbsolute} from 'node:path';
 import {homedir} from 'node:os';
+import * as zlib from 'node:zlib';
 
 export const roles = ['engineer','designer','analyst','tester'];
 const sha = data => createHash('sha256').update(data).digest('hex');
@@ -9,7 +10,29 @@ const assert = (condition, message) => { if (!condition) throw Object.assign(new
 const key = path => path.normalize('NFC').toLowerCase();
 const validList = (list,max) => Array.isArray(list) && list.length <= max && new Set(list).size === list.length;
 
-function checkName(path) {
+// PNGs stay on disk. Check the container before accepting a large asset.
+const MiB=1024*1024;
+export function pngInfo(bytes){
+  const invalid='Invalid or oversized PNG';
+  assert(bytes.length>=45&&bytes.length<=5*MiB&&bytes.subarray(0,8).toString('hex')==='89504e470d0a1a0a',invalid);
+  const width=bytes.readUInt32BE(16),height=bytes.readUInt32BE(20);
+  assert(width&&height&&width<=8192&&height<=8192&&width*height<=24000000,invalid);
+  let pixels=0;
+  for(let i=8;i+12<=bytes.length;){
+    const n=bytes.readUInt32BE(i),type=bytes.toString('latin1',i+4,i+8),end=i+8+n;
+    assert(end+4<=bytes.length&&(i===8?type==='IHDR'&&n===13:type!=='IHDR'),invalid);
+    if(zlib.crc32)assert(zlib.crc32(bytes.subarray(i+4,end))===bytes.readUInt32BE(end),invalid);
+    if(type==='IDAT')pixels+=n;
+    if(type==='IEND'){
+      assert(pixels&&n===0&&end+4===bytes.length,invalid);
+      return {mimeType:'image/png',width,height,size:bytes.length};
+    }
+    i=end+4;
+  }
+  assert(false,invalid);
+}
+
+export function checkName(path) {
   assert(typeof path === 'string' && path.length <= 180 && path.split('/').every(part =>
     /^[\p{L}\p{N}_@.-][\p{L}\p{N}_@. -]*$/u.test(part) && !/[. ]$/.test(part) &&
     !/^(?:\.git|\.env|\.ssh|\.codex|\.hermes|auth|credentials|con|prn|aux|nul|com\d|lpt\d)(?:\.|$)/i.test(part) &&
@@ -28,23 +51,33 @@ async function safeFile(root,path,create=false) {
   }
   const file=join(root,path);
   const info=await lstat(file).catch(e=>{if(e.code==='ENOENT')return null;throw e;});
-  if (info) assert(info.isFile()&&!info.isSymbolicLink()&&info.nlink===1&&info.size<=2*1024*1024,'Unsafe or large file.');
+  if (info){
+    assert(info.isFile()&&!info.isSymbolicLink()&&info.nlink===1,'Unsafe file: '+path);
+    const max=/\.png$/i.test(path)?5:2;
+    assert(info.size<=max*MiB,'File exceeds '+max+' MiB: '+path);
+  }
   return {file,exists:!!info};
 }
 
-async function contents(root,path) {
+export async function contents(root,path) {
   try {
     const {file,exists}=await safeFile(root,path);
-    return exists?await readFile(file):null;
+    if(!exists)return null;
+    const bytes=await readFile(file);
+    if(bytes.length>2*MiB){
+      assert(/\.png$/i.test(path),'File exceeds 2 MiB: '+path);
+      pngInfo(bytes);
+    }
+    return bytes;
   } catch(e) { if(e.code==='ENOENT')return null;throw e; }
 }
 
-async function put(root,path,data) {
+export async function put(root,path,data) {
   const {file}=await safeFile(root,path,true);
   await writeFile(file,data,{flag:'wx'});
 }
 
-async function checkRoot(cwd) {
+export async function checkRoot(cwd) {
   assert(typeof cwd==='string' && isAbsolute(cwd) && !cwd.startsWith('\\\\'),'Local project folder required.');
   const actual=await realpath(cwd);
   assert(key(resolve(actual))===key(resolve(cwd)) && actual!==parse(actual).root &&
@@ -181,7 +214,8 @@ export async function collectUnit(root,plan,unit,task) {
       const old=await contents(stage,path);
       if(old===null)await put(stage,path,actual);
       else assert(old.equals(actual),'Staged output conflict.');
-      hashes.push({path,hash:sha(actual),revised:!!unit.repair});
+      const info=/\.png$/i.test(path)?pngInfo(actual):{size:actual.length};
+      hashes.push({path,hash:sha(actual),...info,revised:!!unit.repair});
     } else {
       const original=await contents(inputFolder(dir,plan,unit,path),path);
       assert(actual!==null&&original?.equals(actual),'Read-only file changed or unavailable: '+path);
@@ -233,3 +267,4 @@ export async function applyPlan(root,session,plan) {
     throw error;
   }
 }
+

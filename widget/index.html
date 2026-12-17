@@ -4,16 +4,17 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Лимиты Агентов</title>
-  <link rel="stylesheet" href="./widget.css?v=2.7.1">
+  <link rel="stylesheet" href="./widget.css?v=2.12.0">
   <script src="canvastty-plugin://host/sdk.js" defer></script>
-  <script src="./i18n.js?v=2.7.1" defer></script>
-  <script src="./board.js?v=2.7.1" defer></script>
-  <script src="./panels.js?v=2.7.1" defer></script>
-  <script src="./groups.js?v=2.7.1" defer></script>
-  <script src="./relay.js?v=2.7.1" defer></script>
-  <script src="./login.js?v=2.7.1" defer></script>
-  <script src="./background.js?v=2.7.1" defer></script>
-  <script src="./widget.js?v=2.7.1" defer></script>
+  <script src="./i18n.js?v=2.12.0" defer></script>
+  <script src="./board.js?v=2.12.0" defer></script>
+  <script src="./panels.js?v=2.12.0" defer></script>
+  <script src="./groups.js?v=2.12.0" defer></script>
+  <script src="./relay.js?v=2.12.0" defer></script>
+  <script src="./login.js?v=2.12.0" defer></script>
+  <script src="./background.js?v=2.12.0" defer></script>
+  <script src="./persistent.js?v=2.12.0" defer></script>
+  <script src="./widget.js?v=2.12.0" defer></script>
 </head>
 <body>
   <main>
@@ -22,9 +23,9 @@
     </div>
     <header class="toolbar">
       <nav aria-label="Менеджеры аккаунтов">
-        <button type="button" data-tab="hermes" aria-pressed="true">Hermes</button>
-        <button type="button" data-tab="craft" aria-pressed="false">CraftAnything</button>
-        <button type="button" data-tab="codex" aria-pressed="false">Codex</button>
+        <button type="button" data-tab="hermes" aria-pressed="true">Команда</button>
+        <button type="button" id="more-tools" aria-expanded="false">Ещё</button><button type="button" hidden data-tab="craft" aria-pressed="false">CraftAnything</button>
+        <button type="button" hidden data-tab="codex" aria-pressed="false">Codex CLI</button>
       </nav>
       <div id="panel-commands"></div>
       <button id="open-plugin-window" type="button" hidden>Открыть в отдельном окне</button>
@@ -33,8 +34,6 @@
     <div id="panels"></div>
     <details id="error-journal">
       <summary>Журнал ошибок <span id="error-count">0</span></summary>
-      <button type="button" id="error-clear" disabled>Очистить журнал</button>
-      <p role="status" id="error-clear-status"></p>
       <p id="error-empty">Ошибок пока нет.</p>
       <ol id="error-list"></ol>
     </details>

@@ -50,7 +50,7 @@ window.AgentLimitsBackground=function({panel,rpc,groups,accounts,displayName}){
   const note=el('p','Codex использует указанный профиль. Claude использует текущий вход Claude Code и прокси указанной строки. Без обязательного прокси возможен прямой доступ для строк без назначения. Не запускайте другие задачи в этой папке.',form);
   const confirm=toggle(form,'Разрешаю выбранным исполнителям читать проект, задачу и отчёты предыдущих этапов. Журнал хранится локально.');
   confirm.required=true;
-  const submit=el('button','Запустить в фоне',form);submit.type='button';
+  const submit=el('button','Запустить в фоне',form);submit.type='submit';
   let rows=[],group,signature,id,interval,reading=false,sending=false,editing=false,historyKey='',busy=false;
   stop.hidden=history.hidden=output.hidden=true;
   function updateModels(){
@@ -207,8 +207,8 @@ window.AgentLimitsBackground=function({panel,rpc,groups,accounts,displayName}){
   live.onclick=()=>{end=undefined;output.scrollTop=output.scrollHeight;void poll()};
   history.onchange=()=>{id=history.value;end=undefined;editing=false;void poll()};
   stop.onclick=async()=>{try{await rpc('background.stop',{id});await poll()}catch{warning.textContent='Остановка не подтверждена.'}};
-  submit.onclick=form.onsubmit=event=>{
-    event.preventDefault();configure();if(submit.disabled||!form.reportValidity()||!confirm.checked)return;
+  form.onsubmit=event=>{
+    event.preventDefault();configure();if(submit.disabled||!confirm.checked)return;
     void start({cwd:cwd.value.trim(),task:task.value,protected:protect.checked,confirm:true,groupId:group.id,ids:group.accountIds,
       planner:planner.value===''?null:Number(planner.value),
       stages:rows.map(r=>({id:r.account.id,tag:r.account.routeTag||null,goal:r.goal.value,provider:r.provider.value,

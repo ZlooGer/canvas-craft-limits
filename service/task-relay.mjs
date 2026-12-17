@@ -8,7 +8,6 @@ import {pathToFileURL,fileURLToPath} from 'node:url';
 import {createTasks} from './tasks.mjs';
 import {createGroups} from './groups.mjs';
 const fail=()=>new Error('Typed task relay refused; ask owner, do not move batteries.');
-const missingContract=()=>Object.assign(new Error('HERMES_HOST_BRIDGE_MISSING: Hermes host bridge is not configured. Provision hermes-provider/host-bridge-contract.json locally; see docs/HERMES-SETUP.md. The example is not active configuration.'),{code:'HERMES_HOST_BRIDGE_MISSING'});
 async function readJSON(p){const info=await lstat(p);if(!info.isFile()||info.isSymbolicLink()||info.size>262144)throw fail();return JSON.parse(await readFile(p,'utf8'));}
 export function endpoint(home){return '\\\\.\\pipe\\agent-limits-task-'+createHash('sha256').update(resolve(home)).digest('hex').slice(0,40);}
 const names=['task_list','task_dispatch','task_status','task_cancel','task_observe','task_result'];
@@ -16,9 +15,7 @@ function definitions(){return names.map(name=>({name,description:name==='task_di
 async function broker(home){
  const record=await readJSON(join(home,'launch.json'));
  if(record.orchestrator!==true||record.sessionId!==process.env.CANVASTTY_TERMINAL_SESSION_ID)throw fail();
- let contract;
- try{contract=await readJSON(fileURLToPath(new URL('../hermes-provider/host-bridge-contract.json',import.meta.url)));}
- catch(error){if(error.code==='ENOENT')throw missingContract();throw error;}
+ const contract=await readJSON(fileURLToPath(new URL('../hermes-provider/host-bridge-contract.json',import.meta.url)));
  const helper=Object.keys(contract.file_hashes).find(p=>p.endsWith('orchestration-helper.mjs'));
  if(createHash('sha256').update(await readFile(helper)).digest('hex')!==contract.file_hashes[helper])throw fail();
  const {OrchestrationClient}=await import(pathToFileURL(helper));
@@ -66,6 +63,6 @@ function proxy(home){
 if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.url){
  const index=process.argv.indexOf('--home'),home=process.argv[index+1];
  if(index<0||!home)process.exitCode=1;
- else if(process.argv.includes('--broker'))void broker(home).catch(error=>{process.exitCode=1;process.stderr.write((error.code==='HERMES_HOST_BRIDGE_MISSING'?missingContract().message:'Task relay unavailable')+'\n');});
+ else if(process.argv.includes('--broker'))void broker(home).catch(()=>{process.exitCode=1;process.stderr.write('Task relay unavailable\n');});
  else if(process.argv.includes('--stdio'))proxy(home);else process.exitCode=1;
 }

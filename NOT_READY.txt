@@ -1,4 +1,4 @@
-2.7.1: group orchestration is not ready out of the box. See docs/AGENT-LIMITS-2.7.md.
+2.12.0: review snapshot only. Local machine contract and personal policy excluded.
 A machine-qualified host-bridge-contract.json must be provisioned locally.
 The example is intentionally non-executable. No personal policy or credentials are included.
 External OAuth through a real proxy and real quota recovery remain unverified.

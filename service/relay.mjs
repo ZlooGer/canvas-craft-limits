@@ -103,13 +103,10 @@ export function createRelay({ root, host, inventory, groups, verify = readCheckp
       const current = snapshot.accounts.find(a => a.id === task.accountId);
       let checkpoint;
       if (task.stages) {
-        const exhausted = ['READY','LIMITED'].includes(current?.status) &&
-          [current.fiveHour, current.weekly].every(v => Number.isFinite(v) && v >= 0 && v <= 100) &&
-          (current.fiveHour === 100 || current.weekly === 100);
-        if (!eligible(current) && !exhausted) return save(task,'blocked','ACCOUNT_UNAVAILABLE');
+        if (!eligible(current)) return save(task,'blocked','ACCOUNT_UNAVAILABLE');
         if ((current.routeTag ?? null) !== task.routeTag) return save(task,'blocked','ROUTE_CHANGED');
-        if (task.phase === 'reading') return exhausted ? save(task,'blocked','QUOTA_EXHAUSTED') : await stages.receive(task);
-        checkpoint = await stages.inspect(task, exhausted);
+        if (task.phase === 'reading') return await stages.receive(task);
+        checkpoint = await stages.inspect(task);
         if (!checkpoint) return;
       } else if (task.phase === 'running') {
         if (!current || ![current.fiveHour, current.weekly].every(Number.isFinite)) return save(task, 'blocked', 'LIMITS_UNKNOWN');
@@ -120,7 +117,6 @@ export function createRelay({ root, host, inventory, groups, verify = readCheckp
         if (sent?.sent !== true) return save(task, 'blocked', 'CHECKPOINT_DELIVERY_FAILED');
         return;
       }
-      if (now() >= task.deadline) return save(task, 'blocked', 'CHECKPOINT_TIMEOUT');
       if (!task.stages) try { checkpoint = await verify(task); }
       catch { if (now() >= task.deadline) await save(task, 'blocked', 'CHECKPOINT_TIMEOUT'); return; }
       await save(task, 'pausing', 'PAUSE_PENDING');

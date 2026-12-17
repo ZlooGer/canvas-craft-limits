@@ -83,9 +83,11 @@ class BoundTransport(httpx.BaseTransport):
             self._exhausted={k:v for k,v in self._exhausted.items() if v is None or v>time.time()}
             identities=self.authority.identities
             route_failed=False
-            for _ in identities:
+            # Text-only work is pinned to the current route. Never advance on a failed worker.
+            single=request.headers.pop('x-local-relay-single',None)=='1'
+            for _ in range(1 if single else len(identities)):
                 identity=identities[self._cursor]
-                self._cursor=(self._cursor+1)%len(identities)
+                if not single:self._cursor=(self._cursor+1)%len(identities)
                 if identity in self._exhausted: continue
                 try:
                     transport,route=self._route(identity)
@@ -125,6 +127,9 @@ class BoundTransport(httpx.BaseTransport):
                     response.close()
                     route_failed=True
                     continue
+                if single and response.status_code==429:
+                    response.close()
+                    raise BoundRefusal('Worker quota reached. Do not retry.')
                 if response.status_code==429:
                     reset=None
                     try:
@@ -141,6 +146,7 @@ class BoundTransport(httpx.BaseTransport):
                     raise BoundRefusal('Group endpoint redirect is forbidden')
                 self._cursor=identities.index(identity)
                 return response
+            if single:raise BoundRefusal('Worker route unavailable. Do not retry.')
             if route_failed:
                 raise BoundRefusal('No available route or authorization in this group. Check proxy settings.')
             self._wait()
@@ -159,5 +165,7 @@ def make_client(authority,*,transport=None,task=None,routes=None):
     from openai import OpenAI
     http_client=httpx.Client(transport=BoundTransport(authority,transport,task=task,routes=routes),timeout=30,
                             follow_redirects=False,trust_env=False)
-    return OpenAI(api_key='agent-limits-route-'+secrets.token_hex(16),base_url=BASE,
+    client=OpenAI(api_key='agent-limits-route-'+secrets.token_hex(16),base_url=BASE,
                   http_client=http_client,max_retries=0)
+    client.relay_single_route=True
+    return client
