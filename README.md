@@ -2,6 +2,8 @@
 
 **2.12.0 — review snapshot, not a release.** Team brings Hermes and Codex together. More exposes the other tabs. This snapshot adds orchestrator chat and persistent jobs. Personal rules and the machine contract are excluded. Group launches require a locally qualified `host-bridge-contract.json`. The release instructions below describe 2.7.1.
 
+**Codex Desktop and CLI.** Install the [external MCP server](codex/agent_limits_mcp.py) separately. See the [runtime paths, Desktop configuration and project connection](codex/README.md).
+
 **English** · [Русский](README.ru.md) · [Release 2.7.1](https://github.com/ZlooGer/canvas-craft-limits/releases/tag/v2.7.1) · [Install](#install)
 
 **Manage Hermes and Codex accounts, organize groups by task and launch terminals from the CanvasTTY canvas.** Compare five-hour and weekly capacity and reset times before you start work.
